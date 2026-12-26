@@ -54,10 +54,11 @@
         <button id="startBtn" class="btn primary" type="button">开始今日挑战</button>
         <button id="endlessBtn" class="btn secondary" type="button">无尽模式</button>
         <div class="home-links">
+          <button id="leaderboardBtn" class="btn ghost" type="button">排行榜</button>
           <button id="helpBtn" class="btn ghost" type="button">怎么玩</button>
           <span id="seedLabel" class="seed">题面 —</span>
         </div>
-        <div class="home-note">每日挑战 0 点刷新 · 无尽模式等级不封顶</div>
+        <div class="home-note">每日挑战 0 点刷新 · 无尽等级不封顶 · 排行榜开放</div>
       </div>
     </section>
 
@@ -90,6 +91,7 @@
           <li><b>移动</b>：单指按住屏幕任意处拖动；电脑可用 WASD / 方向键。</li>
           <li><b>攻击</b>：自动瞄准并射击最近的敌人，不需要按开火键。</li>
           <li><b>升级</b>：击杀掉经验，升级后从两项强化中选一项。</li>
+          <li><b>排行榜</b>：首页可看今日榜和无尽榜；完全开放，不登录。结算页填个昵称就能上传成绩。</li>
           <li><b>每日</b>：撑过三波，在 3 分钟内击败 Boss；每天同一套题面。</li>
           <li><b>无尽</b>：没有时间上限，等级也不封顶；Boss 会周期性登场并越来越强，击杀还会掉落道具，活多久、打多高都算分。</li>
           <li><b>道具</b>：无尽模式专属。急救包回血，超频芯片短时射速翻倍，引力核心吸走全部经验，湮灭弹清场；Boss 必掉。</li>
@@ -97,6 +99,30 @@
           <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲，以及多阶段 Boss。</li>
         </ul>
         <button id="closeHelpBtn" class="btn primary" type="button">知道了</button>
+      </div>
+    </div>
+
+    <div id="leaderboard" class="overlay hidden">
+      <div class="panel leaderboard-panel">
+        <div class="lb-top">
+          <div>
+            <div class="eyebrow">LEADERBOARD</div>
+            <h2>排行榜</h2>
+          </div>
+          <button id="closeLeaderboardBtn" class="icon-btn lb-close" type="button" aria-label="关闭排行榜">×</button>
+        </div>
+        <div class="lb-tabs" role="tablist" aria-label="排行榜类型">
+          <button id="lbDailyTab" class="lb-tab is-active" type="button" role="tab" aria-selected="true">今日榜</button>
+          <button id="lbEndlessTab" class="lb-tab" type="button" role="tab" aria-selected="false">无尽榜</button>
+        </div>
+        <div id="lbMeta" class="lb-meta">读取中…</div>
+        <div id="lbList" class="lb-list"></div>
+        <div id="lbSelf" class="lb-self"></div>
+        <p class="lb-note">完全开放 · 不登录 · 清空浏览器数据会换新身份</p>
+        <div class="lb-actions">
+          <button id="lbRefreshBtn" class="btn ghost" type="button">刷新</button>
+          <button id="lbCloseBtn" class="btn primary" type="button">关闭</button>
+        </div>
       </div>
     </div>
 
@@ -112,6 +138,17 @@
           <div><span>等级</span><strong id="resultLevel">1</strong></div>
         </div>
         <div class="result-best" id="resultBest"></div>
+        <div class="result-submit">
+          <div class="result-submit-head">
+            <label for="uploadName">排行榜昵称</label>
+            <button id="resultLeaderboardBtn" class="link-btn" type="button">查看榜单</button>
+          </div>
+          <div class="result-submit-row">
+            <input id="uploadName" class="nick-input" type="text" maxlength="12" placeholder="起个昵称" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button id="uploadScoreBtn" class="btn secondary" type="button">上传成绩</button>
+          </div>
+          <div id="uploadStatus" class="upload-status" role="status" aria-live="polite"></div>
+        </div>
         <div class="result-actions">
           <button id="againBtn" class="btn primary" type="button">再来一局</button>
           <button id="shareBtn" class="btn secondary" type="button">复制战绩</button>
