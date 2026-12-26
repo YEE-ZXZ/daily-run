@@ -33,14 +33,20 @@
       </div>
     </div>
 
+    <button id="dashBtn" class="dash-btn hidden" type="button" aria-label="闪避">
+      <span class="dash-label">闪避</span>
+      <span id="dashCdText" class="dash-cd">就绪</span>
+    </button>
+
     <section id="home" class="screen home">
       <button id="homeMuteBtn" class="icon-btn sound-btn home-sound" type="button" aria-label="关闭音效">♪</button>
 
       <div class="home-top">
         <div class="eyebrow">DAILY RUN</div>
         <h1>每日一局</h1>
-        <p class="subtitle">单指生存 Roguelike · 每日挑战 / 无尽模式</p>
+        <p class="subtitle">单指生存 Roguelike · 每日 / 每周 / 无尽</p>
         <div id="dateLabel" class="date-chip">—</div>
+        <div id="affixLabel" class="affix-note"></div>
       </div>
 
       <div class="stats-grid">
@@ -53,6 +59,8 @@
       <div class="home-bottom">
         <button id="startBtn" class="btn primary" type="button">开始今日挑战</button>
         <button id="endlessBtn" class="btn secondary" type="button">无尽模式</button>
+        <button id="weeklyBtn" class="btn ghost weekly-btn" type="button">每周挑战</button>
+        <div id="weeklyNote" class="affix-note weekly-note"></div>
         <div class="home-links">
           <button id="leaderboardBtn" class="btn ghost" type="button">排行榜</button>
           <button id="helpBtn" class="btn ghost" type="button">怎么玩</button>
@@ -77,7 +85,9 @@
         <div class="eyebrow">PAUSED</div>
         <h2>已暂停</h2>
         <p class="muted">拖动屏幕移动，角色自动射击最近的敌人。</p>
+        <div id="pauseStats" class="pause-stats"></div>
         <button id="resumeBtn" class="btn primary" type="button">继续</button>
+        <button id="pauseCodexBtn" class="btn secondary" type="button">打开图鉴</button>
         <button id="restartPauseBtn" class="btn ghost" type="button">重新开始</button>
         <button id="homePauseBtn" class="btn ghost" type="button">返回首页</button>
       </div>
@@ -91,15 +101,19 @@
           <li><b>移动</b>：单指按住屏幕任意处拖动；电脑可用 WASD / 方向键。</li>
           <li><b>攻击</b>：自动瞄准并射击最近的敌人，不需要按开火键。</li>
           <li><b>升级</b>：击杀掉经验，升级后从两项强化中选一项。</li>
-          <li><b>排行榜</b>：首页可看今日榜和无尽榜；完全开放，不登录。结算页填个昵称就能上传成绩。</li>
-          <li><b>每日</b>：撑过三波，在 3 分钟内击败 Boss；每天同一套题面。</li>
+          <li><b>排行榜</b>：首页可看今日榜、无尽榜和周榜；完全开放，不登录。结算页填个昵称就能上传成绩。</li>
+          <li><b>每日</b>：撑过三波，在 3 分钟内击败 Boss；每天同一套题面，并带一个每日词缀。</li>
+          <li><b>每周</b>：每周一套固定题面和两个词缀，规则与每日相同；有独立周榜，周一刷新。</li>
           <li><b>无尽</b>：没有时间上限，等级也不封顶；Boss 会周期性登场并越来越强，击杀还会掉落道具，活多久、打多高都算分。</li>
           <li><b>威胁</b>：无尽第 3 分钟起每 60 秒提升一级；怪物更耐打、伤害更高、速度更快、刷新更密。HUD 会用黄色胶囊显示当前威胁等级。</li>
-          <li><b>精英</b>：后期出现。黄圈迅捷（更快）、蓝虚线重甲（更硬）、橙圈巨型（更大更疼），威胁越高出现越多。</li>
+          <li><b>精英</b>：后期出现。黄圈迅捷（更快）、蓝虚线铁甲（更硬）、橙圈巨型（更大更疼），威胁越高出现越多。</li>
           <li><b>道具</b>：无尽模式专属。急救包回血，超频芯片短时射速翻倍，引力核心吸走全部经验，湮灭弹清场；Boss 必掉。</li>
           <li><b>新强化</b>：护甲、暴伤、汲取、巨弹、散射；无尽还会出现可无限叠加的超频核心、生命回路和寻宝雷达。</li>
-          <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲、后期精英怪，以及多阶段 Boss。</li>
+          <li><b>组合进化</b>：冰霜+新星、多重+散射、穿透+回弹、护盾+爆裂、吸血+生命回路，达到条件会自动进化。</li>
+          <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲、后期精英怪，以及环形/召唤/扇射/装甲 Boss。</li>
+          <li><b>闪避</b>：右下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却。</li>
         </ul>
+        <button id="helpCodexBtn" class="btn ghost" type="button">打开图鉴</button>
         <a class="doc-link" href="docs.html" target="_blank" rel="noopener">打开完整文档 / 更新日志 / 更新建议 →</a>
         <button id="closeHelpBtn" class="btn primary" type="button">知道了</button>
       </div>
@@ -117,6 +131,7 @@
         <div class="lb-tabs" role="tablist" aria-label="排行榜类型">
           <button id="lbDailyTab" class="lb-tab is-active" type="button" role="tab" aria-selected="true">今日榜</button>
           <button id="lbEndlessTab" class="lb-tab" type="button" role="tab" aria-selected="false">无尽榜</button>
+          <button id="lbWeeklyTab" class="lb-tab" type="button" role="tab" aria-selected="false">周榜</button>
         </div>
         <div id="lbMeta" class="lb-meta">读取中…</div>
         <div id="lbList" class="lb-list"></div>
@@ -125,6 +140,30 @@
         <div class="lb-actions">
           <button id="lbRefreshBtn" class="btn ghost" type="button">刷新</button>
           <button id="lbCloseBtn" class="btn primary" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="codex" class="overlay hidden">
+      <div class="panel codex-panel">
+        <div class="lb-top">
+          <div>
+            <div class="eyebrow">GAME CODEX</div>
+            <h2>图鉴</h2>
+          </div>
+          <button id="closeCodexBtn" class="icon-btn lb-close" type="button" aria-label="关闭图鉴">×</button>
+        </div>
+        <div id="codexTabs" class="lb-tabs codex-tabs" role="tablist" aria-label="图鉴分类">
+          <button class="lb-tab is-active" type="button" data-codex-tab="upgrades">强化</button>
+          <button class="lb-tab" type="button" data-codex-tab="evolutions">进化</button>
+          <button class="lb-tab" type="button" data-codex-tab="enemies">敌人</button>
+          <button class="lb-tab" type="button" data-codex-tab="bosses">Boss</button>
+          <button class="lb-tab" type="button" data-codex-tab="items">道具</button>
+          <button class="lb-tab" type="button" data-codex-tab="affixes">词缀</button>
+        </div>
+        <div id="codexBody" class="codex-body"></div>
+        <div class="lb-actions">
+          <button id="codexCloseBtn" class="btn primary" type="button">关闭</button>
         </div>
       </div>
     </div>
