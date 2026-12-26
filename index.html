@@ -38,35 +38,59 @@
       <span id="dashCdText" class="dash-cd">就绪</span>
     </button>
 
+    <div id="controlBand" class="control-band hidden">
+      <div id="joystickZone" class="joystick-zone" aria-label="移动摇杆"></div>
+      <div id="joystickBase" class="joystick-base hidden">
+        <div id="joystickKnob" class="joystick-knob"></div>
+      </div>
+      <span class="joystick-hint">按住拖动 · 移动</span>
+    </div>
+
     <section id="home" class="screen home">
       <button id="homeMuteBtn" class="icon-btn sound-btn home-sound" type="button" aria-label="关闭音效">♪</button>
 
       <div class="home-top">
         <div class="eyebrow">DAILY RUN</div>
         <h1>每日一局</h1>
-        <p class="subtitle">单指生存 Roguelike · 每日 / 每周 / 无尽</p>
+        <p class="subtitle">每日 / 每周 / 无尽</p>
         <div id="dateLabel" class="date-chip">—</div>
-        <div id="affixLabel" class="affix-note"></div>
       </div>
 
-      <div class="stats-grid">
+      <div class="mode-tabs" role="tablist" aria-label="选择模式">
+        <button id="modeDailyBtn" class="mode-tab is-active" type="button" role="tab" aria-selected="true">每日</button>
+        <button id="modeWeeklyBtn" class="mode-tab" type="button" role="tab" aria-selected="false">每周</button>
+        <button id="modeEndlessBtn" class="mode-tab" type="button" role="tab" aria-selected="false">无尽</button>
+      </div>
+
+      <div class="mode-card">
+        <div class="mode-card-top">
+          <div class="mode-heading">
+            <span id="modeTitle" class="mode-title">每日挑战</span>
+            <span id="modeBadge" class="mode-badge">3 分钟</span>
+          </div>
+          <div class="mode-best">
+            <span id="modeBestLabel">今日最佳</span>
+            <strong id="modeBest">0</strong>
+          </div>
+        </div>
+        <p id="modeDesc" class="mode-desc"></p>
+        <p id="modeAffix" class="mode-affix"></p>
+        <button id="startBtn" class="btn primary" type="button">开始今日挑战</button>
+      </div>
+
+      <div class="stats-grid home-stats">
         <div class="stat"><span>今日最佳</span><strong id="homeToday">0</strong></div>
-        <div class="stat"><span>历史最高</span><strong id="homeBest">0</strong></div>
+        <div class="stat"><span>本周最佳</span><strong id="homeWeekly">0</strong></div>
         <div class="stat"><span>无尽最高</span><strong id="homeEndless">0</strong></div>
         <div class="stat"><span>连续打卡</span><strong id="homeStreak">0</strong><small>天</small></div>
       </div>
 
       <div class="home-bottom">
-        <button id="startBtn" class="btn primary" type="button">开始今日挑战</button>
-        <button id="endlessBtn" class="btn secondary" type="button">无尽模式</button>
-        <button id="weeklyBtn" class="btn ghost weekly-btn" type="button">每周挑战</button>
-        <div id="weeklyNote" class="affix-note weekly-note"></div>
         <div class="home-links">
           <button id="leaderboardBtn" class="btn ghost" type="button">排行榜</button>
+          <button id="homeCodexBtn" class="btn ghost" type="button">图鉴</button>
           <button id="helpBtn" class="btn ghost" type="button">怎么玩</button>
-          <span id="seedLabel" class="seed">题面 —</span>
         </div>
-        <div class="home-note">每日挑战 0 点刷新 · 无尽等级不封顶 · 排行榜开放</div>
       </div>
     </section>
 
@@ -84,7 +108,7 @@
       <div class="panel">
         <div class="eyebrow">PAUSED</div>
         <h2>已暂停</h2>
-        <p class="muted">拖动屏幕移动，角色自动射击最近的敌人。</p>
+        <p class="muted">移动摇杆 / 闪避按钮，角色自动射击最近的敌人。</p>
         <div id="pauseStats" class="pause-stats"></div>
         <button id="resumeBtn" class="btn primary" type="button">继续</button>
         <button id="pauseCodexBtn" class="btn secondary" type="button">打开图鉴</button>
@@ -98,7 +122,7 @@
         <div class="eyebrow">HOW TO PLAY</div>
         <h2>怎么玩</h2>
         <ul class="help-list">
-          <li><b>移动</b>：单指按住屏幕任意处拖动；电脑可用 WASD / 方向键。</li>
+          <li><b>移动</b>：手机默认用右下浮动摇杆，左下按钮闪避；电脑可用 WASD / 方向键，也可以鼠标拖动。下方可切换为「任意处拖动」。</li>
           <li><b>攻击</b>：自动瞄准并射击最近的敌人，不需要按开火键。</li>
           <li><b>升级</b>：击杀掉经验，升级后从两项强化中选一项。</li>
           <li><b>排行榜</b>：首页可看今日榜、无尽榜和周榜；完全开放，不登录。结算页填个昵称就能上传成绩。</li>
@@ -111,9 +135,10 @@
           <li><b>新强化</b>：护甲、暴伤、汲取、巨弹、散射；无尽还会出现可无限叠加的超频核心、生命回路和寻宝雷达。</li>
           <li><b>组合进化</b>：冰霜+新星、多重+散射、穿透+回弹、护盾+爆裂、吸血+生命回路，达到条件会自动进化。</li>
           <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲、后期精英怪，以及环形/召唤/扇射/装甲 Boss。</li>
-          <li><b>闪避</b>：右下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却。</li>
+          <li><b>闪避</b>：左下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却。</li>
         </ul>
         <button id="helpCodexBtn" class="btn ghost" type="button">打开图鉴</button>
+        <button id="controlModeBtn" class="btn ghost control-mode-btn" type="button">操控方式：两指操作区</button>
         <a class="doc-link" href="docs.html" target="_blank" rel="noopener">打开完整文档 / 更新日志 / 更新建议 →</a>
         <button id="closeHelpBtn" class="btn primary" type="button">知道了</button>
       </div>
