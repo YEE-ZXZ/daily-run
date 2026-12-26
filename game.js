@@ -12,6 +12,8 @@
   const JOY_RADIUS = 44;
   const PLAYER_BASE_SPEED = 270;
   const ENDLESS_CHUNK = 600;
+  const LEADERBOARD_API = 'https://daily-run-leaderboard.netlify.app/api/leaderboard';
+  const LEADERBOARD_NAME_MAX = 12;
   const XP_TO_NEXT = [0, 6, 10, 14, 18, 23, 28, 34, 40, 47, 55, 64, 74, 85, 97, 110, 124, 139, 155, 172];
 
   const COLORS = {
@@ -105,6 +107,7 @@
     homeStreak: $('homeStreak'),
     startBtn: $('startBtn'),
     endlessBtn: $('endlessBtn'),
+    leaderboardBtn: $('leaderboardBtn'),
     helpBtn: $('helpBtn'),
     seedLabel: $('seedLabel'),
     upgrade: $('upgrade'),
@@ -117,6 +120,15 @@
     homePauseBtn: $('homePauseBtn'),
     help: $('help'),
     closeHelpBtn: $('closeHelpBtn'),
+    leaderboard: $('leaderboard'),
+    closeLeaderboardBtn: $('closeLeaderboardBtn'),
+    lbCloseBtn: $('lbCloseBtn'),
+    lbRefreshBtn: $('lbRefreshBtn'),
+    lbDailyTab: $('lbDailyTab'),
+    lbEndlessTab: $('lbEndlessTab'),
+    lbMeta: $('lbMeta'),
+    lbList: $('lbList'),
+    lbSelf: $('lbSelf'),
     result: $('result'),
     resultBadge: $('resultBadge'),
     resultTitle: $('resultTitle'),
@@ -126,6 +138,10 @@
     resultKills: $('resultKills'),
     resultLevel: $('resultLevel'),
     resultBest: $('resultBest'),
+    uploadName: $('uploadName'),
+    uploadScoreBtn: $('uploadScoreBtn'),
+    uploadStatus: $('uploadStatus'),
+    resultLeaderboardBtn: $('resultLeaderboardBtn'),
     againBtn: $('againBtn'),
     shareBtn: $('shareBtn'),
     homeResultBtn: $('homeResultBtn'),
@@ -144,6 +160,10 @@
   let runSerial = 0;
   let lastHomeDate = '';
   let toastTimer = null;
+  let leaderboardMode = 'daily';
+  let leaderboardRequest = 0;
+  let uploadRequest = 0;
+  let uploadBusy = false;
   let audioCtx = null;
   let masterGain = null;
   const lastSfx = {};
@@ -162,6 +182,21 @@
 
   function fmtNum(n) {
     return Math.round(Number(n) || 0).toLocaleString('zh-CN');
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+    ));
+  }
+
+  function cleanNickname(value, fallback = '匿名玩家') {
+    const cleaned = String(value || '')
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .replace(/[<>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return Array.from(cleaned).slice(0, LEADERBOARD_NAME_MAX).join('') || fallback;
   }
 
   function dateKey(d = new Date()) {
@@ -234,6 +269,8 @@
       runs: 0,
       endlessBest: 0,
       endlessRuns: 0,
+      playerId: '',
+      playerName: '',
       settings: { muted: false }
     };
     try {
@@ -264,6 +301,25 @@
       return save.streak || 0;
     }
     return 0;
+  }
+
+  function ensurePlayerIdentity() {
+    if (!save) return;
+    let changed = false;
+    if (!save.playerId) {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        save.playerId = window.crypto.randomUUID();
+      } else {
+        save.playerId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      }
+      changed = true;
+    }
+    if (!save.playerName) {
+      const suffix = String(save.playerId).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || '0000';
+      save.playerName = `玩家${suffix}`;
+      changed = true;
+    }
+    if (changed) persist();
   }
 
   // ---------- audio (all sounds are synthesized) ----------
@@ -2349,6 +2405,7 @@
     const endless = result.mode === 'endless';
     const win = result.reason === 'win' && !endless;
 
+    resetUploadUI();
     el.result.classList.toggle('is-win', win);
     if (endless) {
       el.resultBadge.textContent = result.bossKills > 0
@@ -2443,6 +2500,218 @@
       }, 1700);
     } else {
       window.prompt('复制下面这句战绩：', text);
+    }
+  }
+
+  // ---------- online leaderboard ----------
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal, cache: 'no-store' });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function leaderboardErrorMessage(error) {
+    if (!error) return '排行榜暂时不可用';
+    if (error.name === 'AbortError') return '排行榜请求超时，请稍后再试';
+    if (error.message && /[\u3400-\u9fff]/.test(error.message)) return error.message;
+    return '排行榜暂时连不上，请检查网络后再试';
+  }
+
+  async function readLeaderboardResponse(response) {
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (err) {
+      // Keep the generic message when a proxy returns an HTML error page.
+    }
+    if (!response.ok || !data || data.ok !== true) {
+      throw new Error((data && typeof data.message === 'string' && data.message) || '排行榜暂时不可用，请稍后再试');
+    }
+    return data;
+  }
+
+  async function fetchLeaderboardData(mode) {
+    const params = new URLSearchParams({ mode });
+    if (mode === 'daily') params.set('date', dateKey());
+    if (save && save.playerId) params.set('playerId', save.playerId);
+    const response = await fetchWithTimeout(`${LEADERBOARD_API}?${params.toString()}`, {
+      headers: { Accept: 'application/json' }
+    });
+    return readLeaderboardResponse(response);
+  }
+
+  async function submitLeaderboardEntry(entry) {
+    const response = await fetchWithTimeout(LEADERBOARD_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(entry)
+    });
+    return readLeaderboardResponse(response);
+  }
+
+  function setLeaderboardTabs(mode) {
+    const daily = mode === 'daily';
+    el.lbDailyTab.classList.toggle('is-active', daily);
+    el.lbEndlessTab.classList.toggle('is-active', !daily);
+    el.lbDailyTab.setAttribute('aria-selected', String(daily));
+    el.lbEndlessTab.setAttribute('aria-selected', String(!daily));
+  }
+
+  function renderLeaderboard(data) {
+    const mode = data.mode === 'endless' ? 'endless' : 'daily';
+    leaderboardMode = mode;
+    setLeaderboardTabs(mode);
+
+    const total = Number(data.total) || 0;
+    const date = mode === 'daily' ? (data.date || dateKey()) : '';
+    el.lbMeta.textContent = mode === 'daily'
+      ? `${dateLabelShort(date)} · 共 ${fmtNum(total)} 人`
+      : `共 ${fmtNum(total)} 人上榜`;
+
+    const rows = Array.isArray(data.list) ? data.list : [];
+    if (!rows.length) {
+      el.lbList.innerHTML = '<div class="lb-empty">还没有人上榜，去当第一个吧。</div>';
+    } else {
+      el.lbList.innerHTML = rows.map((row) => {
+        const rank = Number(row.rank) || 0;
+        const rankClass = rank >= 1 && rank <= 3 ? ` rank-${rank}` : '';
+        const meClass = row.me ? ' is-me' : '';
+        const tags = [];
+        if (row.me) tags.push('<span class="lb-tag lb-tag-me">我</span>');
+        if (mode === 'daily' && row.win) tags.push('<span class="lb-tag">通关</span>');
+        const boss = mode === 'endless' && Number(row.bossKills) > 0
+          ? ` · Boss ${fmtNum(row.bossKills)}`
+          : '';
+        return `<div class="lb-row${meClass}${rankClass}">
+          <span class="lb-rank">${rank}</span>
+          <div class="lb-main">
+            <div class="lb-name">${escapeHtml(row.name)}${tags.join('')}</div>
+            <div class="lb-sub">Lv ${fmtNum(row.level)} · ${fmtTime(Number(row.time) || 0)} · ${fmtNum(row.kills)} 击杀${boss}</div>
+          </div>
+          <strong class="lb-score">${fmtNum(row.score)}</strong>
+        </div>`;
+      }).join('');
+    }
+
+    if (data.self) {
+      el.lbSelf.innerHTML = `<span>你的排名</span><strong>#${fmtNum(data.self.rank)}</strong><span>${escapeHtml(data.self.name)} · ${fmtNum(data.self.score)} 分</span>`;
+    } else {
+      el.lbSelf.innerHTML = '<span>还没有你的成绩，打完一局到结算页上传。</span>';
+    }
+  }
+
+  async function loadLeaderboard() {
+    const requestId = ++leaderboardRequest;
+    const mode = leaderboardMode;
+    setLeaderboardTabs(mode);
+    el.lbMeta.textContent = mode === 'daily' ? `${dateLabelShort(dateKey())} · 读取中…` : '读取中…';
+    el.lbList.innerHTML = '<div class="lb-empty">正在读取榜单…</div>';
+    el.lbSelf.innerHTML = '';
+    el.lbRefreshBtn.disabled = true;
+
+    try {
+      const data = await fetchLeaderboardData(mode);
+      if (requestId !== leaderboardRequest) return;
+      renderLeaderboard(data);
+    } catch (error) {
+      if (requestId !== leaderboardRequest) return;
+      el.lbMeta.textContent = '加载失败';
+      el.lbList.innerHTML = `<div class="lb-empty lb-empty-error">${escapeHtml(leaderboardErrorMessage(error))}</div>`;
+      el.lbSelf.innerHTML = '';
+    } finally {
+      if (requestId === leaderboardRequest) el.lbRefreshBtn.disabled = false;
+    }
+  }
+
+  function openLeaderboard(mode) {
+    leaderboardMode = mode === 'endless' ? 'endless' : 'daily';
+    el.leaderboard.classList.remove('hidden');
+    loadLeaderboard();
+    sfx('click');
+  }
+
+  function closeLeaderboard() {
+    el.leaderboard.classList.add('hidden');
+    leaderboardRequest += 1;
+  }
+
+  function resetUploadUI() {
+    uploadRequest += 1;
+    uploadBusy = false;
+    if (el.uploadName) {
+      el.uploadName.value = save && save.playerName ? save.playerName : '';
+      el.uploadName.disabled = false;
+    }
+    if (el.uploadScoreBtn) {
+      el.uploadScoreBtn.disabled = false;
+      el.uploadScoreBtn.textContent = '上传成绩';
+      el.uploadStatus.textContent = '';
+      el.uploadStatus.classList.remove('is-error', 'is-ok');
+    }
+  }
+
+  async function uploadScore() {
+    if (uploadBusy || !game || !game.result) return;
+    if (!save || !save.playerId) ensurePlayerIdentity();
+    if (!save || !save.playerId) return;
+
+    const result = game.result;
+    const name = cleanNickname(el.uploadName.value, save.playerName || '匿名玩家');
+    el.uploadName.value = name;
+    if (save.playerName !== name) {
+      save.playerName = name;
+      persist();
+    }
+
+    const requestId = ++uploadRequest;
+    uploadBusy = true;
+    el.uploadScoreBtn.disabled = true;
+    el.uploadScoreBtn.textContent = '上传中…';
+    el.uploadStatus.textContent = '正在上传成绩…';
+    el.uploadStatus.classList.remove('is-error', 'is-ok');
+
+    const payload = {
+      playerId: save.playerId,
+      name,
+      mode: result.mode,
+      date: result.dateKey,
+      score: result.score,
+      time: result.time,
+      kills: result.kills,
+      level: result.level,
+      bossKills: result.bossKills,
+      win: result.reason === 'win'
+    };
+
+    try {
+      const data = await submitLeaderboardEntry(payload);
+      if (requestId !== uploadRequest) return;
+      uploadBusy = false;
+      el.uploadScoreBtn.disabled = true;
+      el.uploadScoreBtn.textContent = '已上传';
+      el.uploadName.disabled = true;
+      const rank = data.self ? ` · 当前第 ${fmtNum(data.self.rank)} 名` : '';
+      if (data.improved) {
+        el.uploadStatus.textContent = `已上传到排行榜${rank}`;
+      } else if (data.updated) {
+        el.uploadStatus.textContent = `昵称已更新，最好成绩保持不变${rank}`;
+      } else {
+        el.uploadStatus.textContent = `这次没有超过你的最好成绩${rank}`;
+      }
+      el.uploadStatus.classList.add('is-ok');
+      sfx('pick');
+    } catch (error) {
+      if (requestId !== uploadRequest) return;
+      uploadBusy = false;
+      el.uploadScoreBtn.disabled = false;
+      el.uploadScoreBtn.textContent = '重试上传';
+      el.uploadStatus.textContent = leaderboardErrorMessage(error);
+      el.uploadStatus.classList.add('is-error');
     }
   }
 
@@ -3166,6 +3435,29 @@
     el.endlessBtn.addEventListener('click', () => startRun('endless'));
     el.helpBtn.addEventListener('click', openHelp);
     el.closeHelpBtn.addEventListener('click', closeHelp);
+    el.leaderboardBtn.addEventListener('click', () => openLeaderboard('daily'));
+    el.closeLeaderboardBtn.addEventListener('click', closeLeaderboard);
+    el.lbCloseBtn.addEventListener('click', closeLeaderboard);
+    el.lbRefreshBtn.addEventListener('click', loadLeaderboard);
+    el.lbDailyTab.addEventListener('click', () => {
+      leaderboardMode = 'daily';
+      loadLeaderboard();
+    });
+    el.lbEndlessTab.addEventListener('click', () => {
+      leaderboardMode = 'endless';
+      loadLeaderboard();
+    });
+    el.resultLeaderboardBtn.addEventListener('click', () => {
+      const mode = game && game.result && game.result.mode === 'endless' ? 'endless' : 'daily';
+      openLeaderboard(mode);
+    });
+    el.uploadScoreBtn.addEventListener('click', uploadScore);
+    el.uploadName.addEventListener('keydown', (event) => {
+      if (event.code === 'Enter') {
+        event.preventDefault();
+        uploadScore();
+      }
+    });
     el.homeMuteBtn.addEventListener('click', toggleMute);
     el.muteBtn.addEventListener('click', toggleMute);
     el.pauseBtn.addEventListener('click', togglePause);
@@ -3205,7 +3497,8 @@
           chooseUpgrade(1);
         }
       } else if (e.code === 'Escape') {
-        if (!el.help.classList.contains('hidden')) closeHelp();
+        if (!el.leaderboard.classList.contains('hidden')) closeLeaderboard();
+        else if (!el.help.classList.contains('hidden')) closeHelp();
         else if (game.state === 'playing' || game.state === 'paused') togglePause();
       }
     });
@@ -3248,6 +3541,7 @@
 
   function init() {
     save = loadSave();
+    ensurePlayerIdentity();
     game = createGameState();
     makeStars();
     resize();
@@ -3280,6 +3574,10 @@
       xpToNext,
       spawnItem,
       applyItem,
+      openLeaderboard,
+      closeLeaderboard,
+      uploadScore,
+      fetchLeaderboardData,
       shareText,
       dateKey
     };
