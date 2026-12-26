@@ -41,8 +41,23 @@
     { id: 'bounce', name: '回弹', icon: '↺', color: '#5cffc4', max: 2, desc: '子弹碰壁反弹 1 次' },
     { id: 'homing', name: '追踪', icon: '◉', color: '#b388ff', max: 2, desc: '子弹自动追踪最近敌人' },
     { id: 'shield', name: '护盾', icon: '◈', color: '#42f5ff', max: 2, desc: '每 14 秒获得 1 层护盾' },
-    { id: 'explode', name: '爆裂', icon: '✸', color: '#ff8a5c', max: 3, desc: '击杀时引发小范围爆炸' }
+    { id: 'explode', name: '爆裂', icon: '✸', color: '#ff8a5c', max: 3, desc: '击杀时引发小范围爆炸' },
+    { id: 'armor', name: '护甲', icon: '⬢', color: '#9fb4ff', max: 4, desc: '受到的伤害 -8%' },
+    { id: 'critdmg', name: '暴伤', icon: '✶', color: '#ff7a66', max: 3, desc: '暴击伤害 +50%' },
+    { id: 'xpGain', name: '汲取', icon: '✧', color: '#b6ffda', max: 4, desc: '经验获取 +20%' },
+    { id: 'giant', name: '巨弹', icon: '⬤', color: '#ffb86b', max: 3, desc: '子弹体积 +25%，伤害 +8%' },
+    { id: 'spread', name: '散射', icon: '✳', color: '#ff9de2', max: 2, desc: '额外发射 2 发散射子弹（65% 伤害）' },
+    { id: 'loot', name: '寻宝雷达', icon: '❖', color: '#ffe066', max: 4, endlessOnly: true, desc: '道具掉落率 +40%，拾取范围 +15%' },
+    { id: 'overclock', name: '超频核心', icon: 'ϟ', color: '#ffb84d', max: Infinity, endlessOnly: true, desc: '伤害 +5%，射击间隔 -2%（无限叠加）' },
+    { id: 'bio', name: '生命回路', icon: '♻', color: '#63ff8b', max: Infinity, endlessOnly: true, desc: '最大生命 +8，每秒回复 +0.1（无限叠加）' }
   ];
+
+  const ITEMS = {
+    heal: { name: '急救包', icon: '✚', color: '#62ff9b' },
+    rapid: { name: '超频芯片', icon: '↯', color: '#ffd166' },
+    magnet: { name: '引力核心', icon: '◎', color: '#42f5ff' },
+    bomb: { name: '湮灭弹', icon: '✸', color: '#ff8a5c' }
+  };
 
   const FALLBACKS = [
     { id: 'heal', name: '应急补给', icon: '✚', color: '#63ff8b', desc: '立即回复 40 生命', fallback: true },
@@ -80,6 +95,7 @@
     bossBar: $('bossBar'),
     bossPhase: $('bossPhase'),
     bossFill: $('bossFill'),
+    buffText: $('buffText'),
     home: $('home'),
     homeMuteBtn: $('homeMuteBtn'),
     dateLabel: $('dateLabel'),
@@ -194,6 +210,16 @@
 
   function getUpgradeDef(id) {
     return UPGRADE_MAP[id] || null;
+  }
+
+  function levelCap() {
+    return game && game.mode === 'endless' ? Infinity : MAX_LEVEL;
+  }
+
+  function xpToNext(level) {
+    if (level < XP_TO_NEXT.length) return XP_TO_NEXT[level];
+    const over = level - (XP_TO_NEXT.length - 1);
+    return Math.round(172 + over * 18 + (over * (over - 1)) / 2);
   }
 
   // ---------- records ----------
@@ -397,6 +423,7 @@
       bullets: [],
       enemyBullets: [],
       gems: [],
+      items: [],
       particles: [],
       damageTexts: [],
       shockwaves: [],
@@ -441,6 +468,13 @@
       shieldCd: 0,
       shieldRecharge: 14,
       explode: 0,
+      armor: 0,
+      critMul: 2,
+      xpGain: 1,
+      bulletSize: 1,
+      spread: 0,
+      loot: 0,
+      rapidT: 0,
       invuln: 0,
       trail: [],
       dead: false
@@ -561,7 +595,7 @@
 
   function rollUpgradeOptions(level) {
     const rng = mulberry32(hashStr(`${game.seedKey}|upgrade|${level}`));
-    const pool = UPGRADES.filter((u) => (game.upgrades[u.id] || 0) < u.max);
+    const pool = UPGRADES.filter((u) => (game.upgrades[u.id] || 0) < u.max && (!u.endlessOnly || game.mode === 'endless'));
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       const tmp = pool[i];
@@ -634,6 +668,35 @@
       case 'explode':
         p.explode += 1;
         break;
+      case 'armor':
+        p.armor = Math.min(0.48, (p.armor || 0) + 0.08);
+        break;
+      case 'critdmg':
+        p.critMul = Math.min(6, (p.critMul || 2) + 0.5);
+        break;
+      case 'xpGain':
+        p.xpGain = Math.min(4, (p.xpGain || 1) + 0.2);
+        break;
+      case 'giant':
+        p.bulletSize = Math.min(2, (p.bulletSize || 1) + 0.25);
+        p.damage *= 1.08;
+        break;
+      case 'spread':
+        p.spread = Math.min(2, (p.spread || 0) + 1);
+        break;
+      case 'loot':
+        p.loot = (p.loot || 0) + 0.4;
+        p.pickup *= 1.15;
+        break;
+      case 'overclock':
+        p.damage *= 1.05;
+        p.fireInterval = Math.max(0.07, p.fireInterval * 0.98);
+        break;
+      case 'bio':
+        p.maxHp += 8;
+        p.hp = Math.min(p.maxHp, p.hp + 8);
+        p.regen = (p.regen || 0) + 0.1;
+        break;
       case 'heal':
         p.hp = Math.min(p.maxHp, p.hp + 40);
         break;
@@ -656,11 +719,22 @@
     el.scoreText.textContent = fmtNum(computeScore(0));
     el.levelText.textContent = `Lv ${game.level}`;
 
-    if (game.level >= MAX_LEVEL) {
+    const cap = levelCap();
+    if (game.level >= cap) {
       el.xpFill.style.width = '100%';
     } else {
-      const need = XP_TO_NEXT[game.level] || 1;
+      const need = xpToNext(game.level) || 1;
       el.xpFill.style.width = `${clamp((game.xp / need) * 100, 0, 100)}%`;
+    }
+
+    if (el.buffText) {
+      if (p && p.rapidT > 0) {
+        el.buffText.textContent = `超频 ${p.rapidT.toFixed(1)}s`;
+        el.buffText.classList.remove('hidden');
+      } else {
+        el.buffText.textContent = '';
+        el.buffText.classList.add('hidden');
+      }
     }
 
     if (game.boss) {
@@ -803,13 +877,15 @@
       const def = getUpgradeDef(id);
       if (!def) return;
       const owned = game.upgrades[id] || 0;
+      const maxLabel = Number.isFinite(def.max) ? def.max : '∞';
+      const scopeLabel = def.endlessOnly ? '无尽 · ' : '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'upgrade-card';
       btn.style.setProperty('--accent', def.color || COLORS.cyan);
       btn.setAttribute('aria-label', `${def.name}：${def.desc}`);
       btn.innerHTML = `
-        <div class="card-top">${def.fallback ? '<span>即时补给</span>' : `<span>Lv ${owned + 1} / ${def.max}</span>`}</div>
+        <div class="card-top">${def.fallback ? '<span>即时补给</span>' : `<span>${scopeLabel}Lv ${owned + 1} / ${maxLabel}</span>`}</div>
         <div class="card-icon">${def.icon}</div>
         <div class="card-name">${def.name}</div>
         <div class="card-desc">${def.desc}</div>
@@ -850,13 +926,14 @@
     if (!game || game.state !== 'playing') return;
 
     let leveled = false;
-    while (game.level < MAX_LEVEL && game.xp >= XP_TO_NEXT[game.level]) {
-      game.xp -= XP_TO_NEXT[game.level];
+    const cap = levelCap();
+    while (game.level < cap && game.xp >= xpToNext(game.level)) {
+      game.xp -= xpToNext(game.level);
       game.level += 1;
       game.pending += 1;
       leveled = true;
     }
-    if (game.level >= MAX_LEVEL) game.xp = 0;
+    if (game.level >= cap) game.xp = 0;
 
     if (leveled) {
       sfx('level');
@@ -1005,17 +1082,15 @@
     if (!p) return;
     const base = Math.atan2(target.y - p.y, target.x - p.x);
     const count = p.multishot;
-
-    for (let i = 0; i < count; i++) {
-      const angle = base + (i - (count - 1) / 2) * 0.16;
+    const addBullet = (angle, mult = 1) => {
       const crit = Math.random() < p.crit;
       game.bullets.push({
         x: p.x + Math.cos(angle) * (p.r + 4),
         y: p.y + Math.sin(angle) * (p.r + 4),
         vx: Math.cos(angle) * 640,
         vy: Math.sin(angle) * 640,
-        r: 4,
-        dmg: p.damage,
+        r: 4 * p.bulletSize,
+        dmg: p.damage * mult * (crit ? p.critMul : 1),
         crit,
         pierce: p.pierce,
         bounces: p.bounce,
@@ -1024,6 +1099,15 @@
         hit: new Set(),
         dead: false
       });
+    };
+
+    for (let i = 0; i < count; i++) {
+      addBullet(base + (i - (count - 1) / 2) * 0.16);
+    }
+    for (let s = 0; s < p.spread; s++) {
+      const offset = 0.34 + s * 0.16;
+      addBullet(base - offset, 0.65);
+      addBullet(base + offset, 0.65);
     }
 
     if (game.particles.length < 500) {
@@ -1088,6 +1172,7 @@
     if (!p || p.dead) return;
 
     p.invuln = Math.max(0, p.invuln - dt);
+    p.rapidT = Math.max(0, (p.rapidT || 0) - dt);
     if (p.regen > 0 && p.hp > 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
     }
@@ -1144,7 +1229,8 @@
     p.fireCd -= dt;
     if (p.fireCd <= 0 && target) {
       fire(target);
-      p.fireCd = p.fireInterval;
+      const interval = p.fireInterval * (p.rapidT > 0 ? 0.5 : 1);
+      p.fireCd = Math.max(0.05, interval);
     } else if (p.fireCd < 0) {
       p.fireCd = 0;
     }
@@ -1183,6 +1269,7 @@
       return;
     }
 
+    amount *= Math.max(0.2, 1 - (p.armor || 0));
     p.hp -= amount;
     p.invuln = 0.78;
     game.flash = Math.max(game.flash, 0.26);
@@ -1443,6 +1530,17 @@
     const count = e.kind === 'tank' ? 16 : e.kind === 'charger' ? 12 : e.kind === 'splitter' ? 12 : e.kind === 'shooter' ? 10 : e.kind === 'spawnling' ? 5 : 8;
     spawnBurst(e.x, e.y, e.color, count);
     spawnGem(e.x, e.y, e.xp);
+    if (game.mode === 'endless') {
+      const base = e.kind === 'tank' ? 0.12
+        : e.kind === 'bomber' ? 0.065
+          : e.kind === 'charger' ? 0.04
+            : e.kind === 'shooter' ? 0.032
+              : e.kind === 'splitter' ? 0.035
+                : e.kind === 'spawnling' ? 0.008
+                  : 0.022;
+      const chance = Math.min(0.6, base * (1 + (p ? (p.loot || 0) : 0)));
+      if (Math.random() < chance) spawnItem(e.x, e.y);
+    }
     game.shake = Math.max(game.shake, e.kind === 'charger' || e.kind === 'tank' ? 2.4 : 1.2);
     sfx('kill');
 
@@ -1816,7 +1914,7 @@
           g.y += (dy / d) * pull * dt;
         }
         if (d < 16) {
-          game.xp += g.value;
+          game.xp += g.value * (p.xpGain || 1);
           g.dead = true;
         }
       }
@@ -1844,6 +1942,120 @@
     });
   }
 
+  function pickItemKind() {
+    const roll = Math.random();
+    if (roll < 0.34) return 'heal';
+    if (roll < 0.60) return 'rapid';
+    if (roll < 0.80) return 'magnet';
+    return 'bomb';
+  }
+
+  function spawnItem(x, y, kind) {
+    if (!game || !game.items || game.items.length >= 30) return;
+    const type = kind || pickItemKind();
+    const def = ITEMS[type];
+    if (!def) return;
+    game.items.push({
+      kind: type,
+      x,
+      y,
+      r: 11,
+      age: 0,
+      life: 30,
+      vx: (Math.random() - 0.5) * 70,
+      vy: (Math.random() - 0.5) * 70,
+      dead: false
+    });
+  }
+
+  function applyItem(item) {
+    const p = game.player;
+    const def = ITEMS[item.kind];
+    if (!p || !def) return;
+    let label = def.name;
+
+    if (item.kind === 'heal') {
+      const amount = Math.max(25, Math.round(p.maxHp * 0.3));
+      p.hp = Math.min(p.maxHp, p.hp + amount);
+      label = `${def.name} +${amount}`;
+      sfx('pick');
+    } else if (item.kind === 'rapid') {
+      p.rapidT = Math.max(p.rapidT || 0, 8);
+      label = `${def.name} · 8秒`;
+      sfx('pick');
+    } else if (item.kind === 'magnet') {
+      let total = 0;
+      for (const g of game.gems) {
+        if (g.dead) continue;
+        total += g.value;
+        g.dead = true;
+      }
+      const gained = Math.round(total * (p.xpGain || 1));
+      game.xp += gained;
+      label = `${def.name} +${gained}经验`;
+      sfx('pick');
+    } else if (item.kind === 'bomb') {
+      const dmg = 90 + game.level * 3;
+      for (const e of [...game.enemies]) {
+        if (e.dead) continue;
+        damageEnemy(e, dmg, false, 'item');
+      }
+      if (game.boss && game.boss.hp > 0) damageBoss(dmg, false);
+      game.enemyBullets = [];
+      game.shockwaves.push({
+        x: item.x,
+        y: item.y,
+        r: 18,
+        maxR: 260,
+        life: 0.5,
+        maxLife: 0.5,
+        color: def.color,
+        width: 5
+      });
+      game.flash = Math.max(game.flash, 0.22);
+      game.shake = Math.max(game.shake, 10);
+      sfx('bomb');
+    }
+
+    addDamageText(p.x, p.y - 26, label, 'item', def.color);
+    spawnBurst(item.x, item.y, def.color, 12);
+  }
+
+  function updateItems(dt) {
+    const p = game.player;
+    if (!p) return;
+
+    for (const item of game.items) {
+      if (item.dead) continue;
+      item.age += dt;
+      if (item.age > item.life) {
+        item.dead = true;
+        continue;
+      }
+
+      const dx = p.x - item.x;
+      const dy = p.y - item.y;
+      const d = Math.hypot(dx, dy);
+      const reach = p.pickup + 40;
+      if (d < reach) {
+        const pull = 280 + (1 - Math.min(1, d / reach)) * 220;
+        if (d > 0.001) {
+          item.x += (dx / d) * pull * dt;
+          item.y += (dy / d) * pull * dt;
+        }
+        if (d < 20) {
+          applyItem(item);
+          item.dead = true;
+        }
+      }
+
+      if (item.age < 0.5) {
+        item.x += item.vx * dt;
+        item.y += item.vy * dt;
+      }
+    }
+  }
+
   function spawnBurst(x, y, color, count) {
     if (!game || !game.particles) return;
     for (let i = 0; i < count; i++) {
@@ -1864,21 +2076,22 @@
     }
   }
 
-  function addDamageText(x, y, text, kind) {
+  function addDamageText(x, y, text, kind, color) {
     if (!game || !game.damageTexts) return;
     if (game.damageTexts.length > 70) game.damageTexts.shift();
     const isCrit = kind === 'crit';
     const isHurt = kind === 'hurt';
     const isBoss = kind === 'boss';
-    const life = isCrit ? 0.8 : 0.65;
+    const isItem = kind === 'item';
+    const life = isCrit ? 0.8 : isItem ? 1.05 : 0.65;
     game.damageTexts.push({
       x,
       y,
       text: String(text),
       life,
       maxLife: life,
-      color: isHurt ? '#ff6b81' : isCrit ? COLORS.yellow : isBoss ? '#ff9ab7' : '#ffffff',
-      size: isCrit ? 18 : isHurt ? 18 : isBoss ? 14 : 13
+      color: color || (isHurt ? '#ff6b81' : isCrit ? COLORS.yellow : isBoss ? '#ff9ab7' : '#ffffff'),
+      size: isItem ? 15 : isCrit ? 18 : isHurt ? 18 : isBoss ? 14 : 13
     });
   }
 
@@ -1888,6 +2101,7 @@
     if (game.bullets.some((b) => b.dead)) game.bullets = game.bullets.filter((b) => !b.dead);
     if (game.enemyBullets.some((b) => b.dead)) game.enemyBullets = game.enemyBullets.filter((b) => !b.dead);
     if (game.gems.some((g) => g.dead)) game.gems = game.gems.filter((g) => !g.dead);
+    if (game.items.some((item) => item.dead)) game.items = game.items.filter((item) => !item.dead);
   }
 
   function killBoss() {
@@ -1917,7 +2131,12 @@
       game.bonus += 1000 + tier * 500;
       game.nextBossAt = game.t + BOSS_RESPAWN_TIME;
       spawnGem(b.x, b.y, 20 + tier * 5);
+      spawnItem(b.x, b.y);
       const p = game.player;
+      const extraChance = Math.min(0.85, 0.35 + tier * 0.05 + (p ? (p.loot || 0) * 0.1 : 0));
+      if (Math.random() < extraChance) {
+        spawnItem(b.x + (Math.random() - 0.5) * 48, b.y + (Math.random() - 0.5) * 48);
+      }
       if (p && !p.dead) p.hp = Math.min(p.maxHp, p.hp + 10);
       return;
     }
@@ -1994,6 +2213,7 @@
     if (game.state !== 'playing') return;
 
     updateGems(dt);
+    updateItems(dt);
     cleanupDead();
 
     if (game.mode === 'daily' && game.t >= RUN_TIME) {
@@ -2298,6 +2518,48 @@
       ctx.lineTo(-g.r * 0.72, 0);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawItems() {
+    for (const item of game.items) {
+      if (item.dead) continue;
+      const def = ITEMS[item.kind];
+      if (!def) continue;
+      const alpha = item.age > 24 ? Math.max(0, 1 - (item.age - 24) / 6) : 1;
+      const y = item.y + Math.sin(bgTime * 3 + item.x * 0.07) * 3;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(item.x, y);
+
+      const pulse = 1 + Math.sin(bgTime * 5 + item.x) * 0.08;
+      ctx.globalCompositeOperation = 'lighter';
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 26 * pulse);
+      glow.addColorStop(0, def.color);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = 0.24 * alpha;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(5, 8, 20, 0.88)';
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = def.color;
+      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.icon, 0, 1);
       ctx.restore();
     }
   }
@@ -2814,6 +3076,7 @@
 
   function drawWorld() {
     drawGems();
+    drawItems();
     drawShockwaves();
     drawEnemies();
     drawBoss();
@@ -3013,6 +3276,10 @@
       buildSchedule,
       buildEndlessSchedule,
       rollUpgradeOptions,
+      levelCap,
+      xpToNext,
+      spawnItem,
+      applyItem,
       shareText,
       dateKey
     };
