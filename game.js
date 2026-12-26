@@ -9,6 +9,9 @@
   const THREAT_START = 180;
   const THREAT_STEP = 60;
   const MAX_ENEMIES = 70;
+  const DASH_COOLDOWN = 3.2;
+  const DASH_TIME = 0.16;
+  const DASH_SPEED = 820;
   const MAX_LEVEL = 20;
   const STORE_KEY = 'daily-run-v1';
   const JOY_RADIUS = 44;
@@ -71,6 +74,71 @@
   const UPGRADE_MAP = {};
   for (const u of [...UPGRADES, ...FALLBACKS]) UPGRADE_MAP[u.id] = u;
 
+  const AFFIXES = [
+    { id: 'swift', name: '疾风', color: '#5cffc4', desc: '敌人移速 +15%，经验获取 +20%', enemySpeed: 1.15, xpGain: 1.2 },
+    { id: 'tough', name: '铁壁', color: '#9fb4ff', desc: '敌人血量 +20%，经验获取 +20%', enemyHp: 1.2, xpGain: 1.2 },
+    { id: 'fury', name: '狂怒', color: '#ff7a66', desc: '敌人伤害 +15%，玩家伤害 +15%', enemyDamage: 1.15, playerDamage: 1.15 },
+    { id: 'glass', name: '玻璃大炮', color: '#ff5ea8', desc: '玩家最大生命 -20，伤害 +25%', playerMaxHp: -20, playerDamage: 1.25 },
+    { id: 'harvest', name: '丰收', color: '#ffd166', desc: '经验获取 +35%，敌人血量 +10%', xpGain: 1.35, enemyHp: 1.1 },
+    { id: 'swarm', name: '虫潮', color: '#b6ffda', desc: '敌人移速 +10%，玩家伤害 +10%，经验获取 +15%', enemySpeed: 1.1, playerDamage: 1.1, xpGain: 1.15 }
+  ];
+
+  const ELITES = [
+    { id: 'swift', name: '迅捷', color: COLORS.yellow, desc: '速度 +34%，生命 +25%，经验 ×1.5' },
+    { id: 'armored', name: '铁甲', color: '#9fb4ff', desc: '护甲 +30 个百分点（上限 70%），生命 +40%，经验 ×1.6' },
+    { id: 'giant', name: '巨型', color: COLORS.orange, desc: '半径 +24%，生命 +65%，碰撞伤害 +20%，速度 -8%，经验 ×1.8' }
+  ];
+
+  const EVOLUTIONS = [
+    {
+      id: 'blizzard',
+      name: '暴风雪',
+      icon: '❄',
+      color: '#7be4ff',
+      need: { frost: 2, nova: 1 },
+      desc: '新星范围与伤害 +25%，并让命中的敌人减速 50%（2 秒）'
+    },
+    {
+      id: 'fan',
+      name: '扇形弹幕',
+      icon: '✳',
+      color: '#ff9de2',
+      need: { multi: 1, spread: 1 },
+      desc: '额外追加一对 80% 伤害的散射子弹'
+    },
+    {
+      id: 'ricochet',
+      name: '弹射流',
+      icon: '↺',
+      color: '#5cffc4',
+      need: { pierce: 1, bounce: 1 },
+      desc: '立即获得 +1 穿透、+1 回弹'
+    },
+    {
+      id: 'shieldburst',
+      name: '盾爆',
+      icon: '◈',
+      color: '#42f5ff',
+      need: { shield: 1, explode: 1 },
+      desc: '护盾抵挡伤害时炸开，对周围造成伤害并回复 5 生命'
+    },
+    {
+      id: 'bloodloop',
+      name: '嗜血回路',
+      icon: '♻',
+      color: '#63ff8b',
+      need: { lifesteal: 1, bio: 1 },
+      desc: '每次击杀额外回复 1% 最大生命'
+    }
+  ];
+
+  const BOSS_KINDS = [
+    { id: 'ring', name: '环形', color: COLORS.pink, desc: '环形弹幕 + 冲撞，标准 Boss' },
+    { id: 'summoner', name: '召唤', color: COLORS.green, desc: '定期召唤小怪，弹幕更少' },
+    { id: 'fan', name: '扇射', color: COLORS.yellow, desc: '朝玩家发射扇形弹幕' },
+    { id: 'armored', name: '装甲', color: COLORS.violet, desc: '高护甲，弹幕更慢但更耐打' }
+  ];
+
   const ENEMY_TYPES = {
     chaser: { r: 11, hp: 18, speed: 72, contact: 10, xp: 1, color: '#ff3d8b' },
     charger: { r: 13, hp: 42, speed: 48, contact: 16, xp: 2, color: '#ffd166' },
@@ -79,6 +147,23 @@
     splitter: { r: 14, hp: 38, speed: 54, contact: 12, xp: 2, color: '#5cffc4' },
     bomber: { r: 13, hp: 30, speed: 86, contact: 10, xp: 2, color: '#ff7a45' },
     tank: { r: 18, hp: 120, speed: 38, contact: 18, xp: 5, color: '#a78bfa', armor: 0.25 }
+  };
+
+  const ENEMY_GUIDES = {
+    chaser: { name: '追兵', desc: '直接追向玩家，最常见的持续压力。' },
+    charger: { name: '冲撞者', desc: '靠近后蓄力，再直线冲撞；蓄力时显示黄色虚线。' },
+    shooter: { name: '射手', desc: '保持距离，横向走位并射击；优先处理。' },
+    spawnling: { name: '小怪', desc: '分裂体死亡后产生，速度快、血量低。' },
+    splitter: { name: '分裂体', desc: '死亡后分裂成 2 只小怪，防止被包夹。' },
+    bomber: { name: '爆裂者', desc: '贴近后点燃引线，约 0.75 秒后爆炸；看到橙色警示圈拉开。' },
+    tank: { name: '重甲', desc: '高生命、带 25% 护甲，缓慢逼近。' }
+  };
+
+  const ITEM_GUIDES = {
+    heal: '回复 max(25, 最大生命 × 30%)',
+    rapid: '8 秒内射击间隔减半',
+    magnet: '吸走场上全部经验，受“汲取”加成',
+    bomb: '对全部敌人和 Boss 造成 90 + 等级 × 3 伤害，并清空敌方弹幕'
   };
 
   const $ = (id) => document.getElementById(id);
@@ -109,6 +194,19 @@
     homeStreak: $('homeStreak'),
     startBtn: $('startBtn'),
     endlessBtn: $('endlessBtn'),
+    weeklyBtn: $('weeklyBtn'),
+    affixLabel: $('affixLabel'),
+    weeklyNote: $('weeklyNote'),
+    pauseStats: $('pauseStats'),
+    pauseCodexBtn: $('pauseCodexBtn'),
+    dashBtn: $('dashBtn'),
+    dashCdText: $('dashCdText'),
+    codex: $('codex'),
+    closeCodexBtn: $('closeCodexBtn'),
+    codexCloseBtn: $('codexCloseBtn'),
+    codexTabs: $('codexTabs'),
+    codexBody: $('codexBody'),
+    helpCodexBtn: $('helpCodexBtn'),
     leaderboardBtn: $('leaderboardBtn'),
     helpBtn: $('helpBtn'),
     seedLabel: $('seedLabel'),
@@ -128,6 +226,7 @@
     lbRefreshBtn: $('lbRefreshBtn'),
     lbDailyTab: $('lbDailyTab'),
     lbEndlessTab: $('lbEndlessTab'),
+    lbWeeklyTab: $('lbWeeklyTab'),
     lbMeta: $('lbMeta'),
     lbList: $('lbList'),
     lbSelf: $('lbSelf'),
@@ -165,6 +264,7 @@
   let leaderboardMode = 'daily';
   let leaderboardRequest = 0;
   let uploadRequest = 0;
+  let codexTab = 'upgrades';
   let uploadBusy = false;
   let audioCtx = null;
   let masterGain = null;
@@ -226,6 +326,60 @@
     return `${d.getMonth() + 1}月${d.getDate()}日`;
   }
 
+  function weekKey(d = new Date()) {
+    const day = d.getDay() || 7;
+    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (day - 1));
+    return dateKey(monday);
+  }
+
+  function weekLabel(key) {
+    return `${dateLabelShort(key)} - ${dateLabelShort(addDaysKey(key, 6))}`;
+  }
+
+  function pickAffixes(seed, count) {
+    if (!count) return [];
+    const rng = mulberry32(hashStr(`${seed}|affix`));
+    const pool = AFFIXES.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const temp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = temp;
+    }
+    return pool.slice(0, Math.min(count, pool.length));
+  }
+
+  function affixEffectsFor(list) {
+    const effects = {
+      enemySpeed: 1,
+      enemyHp: 1,
+      enemyDamage: 1,
+      xpGain: 1,
+      playerDamage: 1,
+      playerMaxHp: 0
+    };
+    for (const affix of list || []) {
+      if (affix.enemySpeed) effects.enemySpeed *= affix.enemySpeed;
+      if (affix.enemyHp) effects.enemyHp *= affix.enemyHp;
+      if (affix.enemyDamage) effects.enemyDamage *= affix.enemyDamage;
+      if (affix.xpGain) effects.xpGain *= affix.xpGain;
+      if (affix.playerDamage) effects.playerDamage *= affix.playerDamage;
+      if (affix.playerMaxHp) effects.playerMaxHp += affix.playerMaxHp;
+    }
+    return effects;
+  }
+
+  function applyAffixEffectsToPlayer(p) {
+    if (!p || !game || !game.affixEffects) return;
+    const effects = game.affixEffects;
+    p.damage *= effects.playerDamage || 1;
+    p.xpGain = (p.xpGain || 1) * (effects.xpGain || 1);
+    if (effects.playerMaxHp) {
+      p.maxHp = Math.max(30, p.maxHp + effects.playerMaxHp);
+      p.hp = p.maxHp;
+    }
+  }
+
   function hashStr(str) {
     let h = 2166136261 >>> 0;
     for (let i = 0; i < str.length; i++) {
@@ -265,8 +419,10 @@
   }
 
   function enemyThreatDamage(baseDamage) {
-    if (!game || game.mode !== 'endless') return baseDamage;
-    return baseDamage * (1 + threatLevelAt(game.t) * 0.035);
+    if (!game) return baseDamage;
+    let mult = game.affixEffects && game.affixEffects.enemyDamage ? game.affixEffects.enemyDamage : 1;
+    if (game.mode === 'endless') mult *= 1 + threatLevelAt(game.t) * 0.035;
+    return baseDamage * mult;
   }
 
   // ---------- records ----------
@@ -281,6 +437,9 @@
       runs: 0,
       endlessBest: 0,
       endlessRuns: 0,
+      weeklyBest: 0,
+      weeklyKey: '',
+      weeklyRuns: 0,
       playerId: '',
       playerName: '',
       settings: { muted: false }
@@ -419,6 +578,9 @@
       case 'shield':
         tone(980, 0.14, 'triangle', 0.04, 1620);
         break;
+      case 'dash':
+        tone(420, 0.12, 'triangle', 0.03, 860);
+        break;
       case 'bomb':
         tone(76, 0.3, 'sawtooth', 0.06, 34);
         break;
@@ -482,6 +644,10 @@
       xp: 0,
       pending: 0,
       upgrades: {},
+      evolutions: {},
+      affixes: [],
+      affixEffects: affixEffectsFor([]),
+      weekKey: '',
       bonus: 0,
       player: null,
       enemies: [],
@@ -527,6 +693,12 @@
       regen: 0,
       nova: 0,
       novaCd: 0,
+      dashCd: 0,
+      dashT: 0,
+      dashVx: 0,
+      dashVy: 0,
+      lastMoveX: 0,
+      lastMoveY: -1,
       frost: 0,
       lifesteal: 0,
       bounce: 0,
@@ -799,6 +971,38 @@
       default:
         break;
     }
+    checkEvolutions();
+  }
+
+  function checkEvolutions() {
+    if (!game || !game.player) return;
+    const p = game.player;
+    const unlocked = [];
+    for (const evolution of EVOLUTIONS) {
+      if (game.evolutions[evolution.id]) continue;
+      const ready = Object.entries(evolution.need)
+        .every(([id, level]) => (game.upgrades[id] || 0) >= level);
+      if (!ready) continue;
+      game.evolutions[evolution.id] = true;
+      unlocked.push(evolution);
+      if (evolution.id === 'ricochet') {
+        p.pierce += 1;
+        p.bounce += 1;
+      }
+    }
+    if (!unlocked.length) return;
+    game.shockwaves.push({
+      x: p.x,
+      y: p.y,
+      r: 14,
+      maxR: 190,
+      life: 0.5,
+      maxLife: 0.5,
+      color: COLORS.yellow,
+      width: 5
+    });
+    sfx('level');
+    toast(`组合进化：${unlocked.map((item) => item.name).join(' / ')}`);
   }
 
   function updateHUD() {
@@ -836,13 +1040,27 @@
       }
     }
 
+    if (el.dashBtn) {
+      const showDash = game.state === 'playing' && p;
+      el.dashBtn.classList.toggle('hidden', !showDash);
+      if (showDash) {
+        const cd = Math.max(0, p.dashCd || 0);
+        const cooling = cd > 0.001;
+        el.dashBtn.disabled = cooling;
+        el.dashBtn.classList.toggle('is-cooling', cooling);
+        el.dashCdText.textContent = cooling ? `${cd.toFixed(1)}s` : '就绪';
+        el.dashBtn.setAttribute('aria-label', cooling ? `闪避冷却 ${cd.toFixed(1)} 秒` : '闪避');
+      }
+    }
+
     if (game.boss) {
       el.bossBar.classList.remove('hidden');
       el.bossFill.style.width = `${clamp((game.boss.hp / game.boss.maxHp) * 100, 0, 100)}%`;
       const phase = game.boss.phase2 ? 'PHASE 2' : 'PHASE 1';
+      const kindName = game.boss.kindName || '环形';
       el.bossPhase.textContent = game.mode === 'endless'
-        ? `#${(game.boss.tier || 0) + 1} · ${phase}`
-        : phase;
+        ? `#${(game.boss.tier || 0) + 1} · ${kindName} · ${phase}`
+        : `${kindName} · ${phase}`;
     } else {
       el.bossBar.classList.add('hidden');
     }
@@ -852,28 +1070,39 @@
 
   function startRun(mode) {
     ensureAudio();
-    const runMode = mode === 'endless' ? 'endless' : 'daily';
+    const runMode = mode === 'endless' ? 'endless' : mode === 'weekly' ? 'weekly' : 'daily';
     game = createGameState();
     game.mode = runMode;
     game.runId = ++runSerial;
     game.state = 'playing';
     game.runDateKey = dateKey();
+    game.weekKey = runMode === 'weekly' ? weekKey() : '';
     game.seedKey = runMode === 'daily'
       ? game.runDateKey
-      : `endless-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-    game.spawns = runMode === 'daily'
-      ? buildSchedule(game.runDateKey)
-      : buildEndlessSchedule(game.seedKey, 0, ENDLESS_CHUNK);
-    game.scheduleUntil = runMode === 'daily' ? 120 : ENDLESS_CHUNK;
+      : runMode === 'weekly'
+        ? `weekly-${game.weekKey}`
+        : `endless-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    game.spawns = runMode === 'endless'
+      ? buildEndlessSchedule(game.seedKey, 0, ENDLESS_CHUNK)
+      : buildSchedule(game.seedKey);
+    game.scheduleUntil = runMode === 'endless' ? ENDLESS_CHUNK : 120;
     game.nextBossAt = BOSS_AT;
     game.bossKills = 0;
+    game.affixes = runMode === 'daily'
+      ? pickAffixes(`daily:${game.runDateKey}`, 1)
+      : runMode === 'weekly'
+        ? pickAffixes(`weekly:${game.weekKey}`, 2)
+        : [];
+    game.affixEffects = affixEffectsFor(game.affixes);
     game.player = newPlayer();
+    applyAffixEffectsToPlayer(game.player);
     game.t = 0;
     game.kills = 0;
     game.level = 1;
     game.xp = 0;
     game.pending = 0;
     game.upgrades = {};
+    game.evolutions = {};
     game.bonus = 0;
     game.aimAngle = -Math.PI / 2;
 
@@ -883,6 +1112,7 @@
     el.upgrade.classList.add('hidden');
     el.pause.classList.add('hidden');
     el.help.classList.add('hidden');
+    el.codex.classList.add('hidden');
     el.result.classList.add('hidden');
     el.result.classList.remove('is-win');
     el.hud.classList.remove('hidden');
@@ -901,8 +1131,10 @@
     el.upgrade.classList.add('hidden');
     el.pause.classList.add('hidden');
     el.help.classList.add('hidden');
+    el.codex.classList.add('hidden');
     el.result.classList.add('hidden');
     el.result.classList.remove('is-win');
+    if (el.dashBtn) el.dashBtn.classList.add('hidden');
     updateHomeUI();
   }
 
@@ -918,6 +1150,14 @@
     el.homeEndless.textContent = fmtNum(save.endlessBest || 0);
     el.homeStreak.textContent = String(effectiveStreak(today));
     el.startBtn.textContent = todayBest > 0 ? '再挑战一次' : '开始今日挑战';
+
+    const dailyAffix = pickAffixes(`daily:${today}`, 1)[0];
+    el.affixLabel.textContent = dailyAffix ? `今日词缀：${dailyAffix.name} · ${dailyAffix.desc}` : '';
+    const wk = weekKey();
+    const weeklyBest = save.weeklyKey === wk ? (save.weeklyBest || 0) : 0;
+    const weekAffixes = pickAffixes(`weekly:${wk}`, 2);
+    const weekAffixText = weekAffixes.map((affix) => affix.name).join(' + ');
+    el.weeklyNote.textContent = `本周挑战 ${weekLabel(wk)} · 词缀：${weekAffixText} · 本周最佳 ${fmtNum(weeklyBest)}`;
   }
 
   function pauseGame() {
@@ -926,7 +1166,9 @@
     resetJoystick();
     game.shake = 0;
     game.flash = 0;
+    updatePauseStats();
     el.pause.classList.remove('hidden');
+    if (el.dashBtn) el.dashBtn.classList.add('hidden');
     sfx('click');
   }
 
@@ -1208,6 +1450,11 @@
       addBullet(base - offset, 0.65);
       addBullet(base + offset, 0.65);
     }
+    if (game.evolutions.fan) {
+      const offset = 0.34 + p.spread * 0.16;
+      addBullet(base - offset, 0.8);
+      addBullet(base + offset, 0.8);
+    }
 
     if (game.particles.length < 500) {
       game.particles.push({
@@ -1227,8 +1474,9 @@
   function triggerNova() {
     const p = game.player;
     if (!p) return;
-    const radius = 125 + (p.nova - 1) * 35;
-    const dmg = 55 + (p.nova - 1) * 35;
+    const blizzard = Boolean(game.evolutions.blizzard);
+    const radius = (125 + (p.nova - 1) * 35) * (blizzard ? 1.25 : 1);
+    const dmg = (55 + (p.nova - 1) * 35) * (blizzard ? 1.25 : 1);
 
     for (const e of game.enemies) {
       if (e.dead) continue;
@@ -1237,6 +1485,10 @@
       const d = Math.hypot(dx, dy);
       if (d < radius + e.r) {
         damageEnemy(e, dmg, false);
+        if (blizzard) {
+          e.slowT = 2;
+          e.slowMul = Math.min(e.slowMul || 1, 0.5);
+        }
         if (d > 0.001) {
           e.x += (dx / d) * 18;
           e.y += (dy / d) * 18;
@@ -1248,7 +1500,13 @@
     if (b && b.hp > 0) {
       const dx = b.x - p.x;
       const dy = b.y - p.y;
-      if (Math.hypot(dx, dy) < radius + b.r) damageBoss(dmg, false);
+      if (Math.hypot(dx, dy) < radius + b.r) {
+        damageBoss(dmg, false);
+        if (blizzard) {
+          b.slowT = 2;
+          b.slowMul = Math.min(b.slowMul || 1, 0.5);
+        }
+      }
     }
 
     game.shockwaves.push({
@@ -1266,12 +1524,58 @@
     sfx('nova');
   }
 
+  function dash() {
+    if (!game || game.state !== 'playing') return;
+    const p = game.player;
+    if (!p || p.dead || p.dashCd > 0 || p.dashT > 0) return;
+
+    let ix = 0;
+    let iy = 0;
+    const j = game.joystick;
+    if (j.active) {
+      ix += j.nx * j.mag;
+      iy += j.ny * j.mag;
+    }
+    if (game.keys.KeyW || game.keys.ArrowUp) iy -= 1;
+    if (game.keys.KeyS || game.keys.ArrowDown) iy += 1;
+    if (game.keys.KeyA || game.keys.ArrowLeft) ix -= 1;
+    if (game.keys.KeyD || game.keys.ArrowRight) ix += 1;
+    if (Math.hypot(ix, iy) < 0.1) {
+      ix = p.lastMoveX || 0;
+      iy = p.lastMoveY || 0;
+    }
+    if (Math.hypot(ix, iy) < 0.1) {
+      ix = Math.cos(game.aimAngle);
+      iy = Math.sin(game.aimAngle);
+    }
+
+    const len = Math.hypot(ix, iy) || 1;
+    p.dashVx = (ix / len) * DASH_SPEED;
+    p.dashVy = (iy / len) * DASH_SPEED;
+    p.dashT = DASH_TIME;
+    p.dashCd = DASH_COOLDOWN;
+    p.invuln = Math.max(p.invuln, 0.24);
+    game.shockwaves.push({
+      x: p.x,
+      y: p.y,
+      r: 8,
+      maxR: 70,
+      life: 0.28,
+      maxLife: 0.28,
+      color: COLORS.cyan,
+      width: 3
+    });
+    game.shake = Math.max(game.shake, 2.2);
+    sfx('dash');
+  }
+
   function updatePlayer(dt) {
     const p = game.player;
     if (!p || p.dead) return;
 
     p.invuln = Math.max(0, p.invuln - dt);
     p.rapidT = Math.max(0, (p.rapidT || 0) - dt);
+    p.dashCd = Math.max(0, (p.dashCd || 0) - dt);
     if (p.regen > 0 && p.hp > 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
     }
@@ -1312,10 +1616,21 @@
       ix /= len;
       iy /= len;
     }
+    const inputLen = Math.hypot(ix, iy);
+    if (inputLen > 0.12) {
+      p.lastMoveX = ix / inputLen;
+      p.lastMoveY = iy / inputLen;
+    }
 
     const top = Math.min(96, H * 0.3);
-    p.x = clamp(p.x + ix * p.speed * dt, p.r + 8, W - p.r - 8);
-    p.y = clamp(p.y + iy * p.speed * dt, top, H - p.r - 10);
+    if (p.dashT > 0) {
+      p.dashT = Math.max(0, p.dashT - dt);
+      p.x = clamp(p.x + p.dashVx * dt, p.r + 8, W - p.r - 8);
+      p.y = clamp(p.y + p.dashVy * dt, top, H - p.r - 10);
+    } else {
+      p.x = clamp(p.x + ix * p.speed * dt, p.r + 8, W - p.r - 8);
+      p.y = clamp(p.y + iy * p.speed * dt, top, H - p.r - 10);
+    }
 
     p.trail.unshift({ x: p.x, y: p.y });
     if (p.trail.length > 10) p.trail.pop();
@@ -1364,6 +1679,7 @@
         color: COLORS.cyan,
         width: 3
       });
+      if (game.evolutions.shieldburst) shieldBurst(p);
       sfx('shield');
       return;
     }
@@ -1384,6 +1700,34 @@
       game.shake = Math.max(game.shake, 16);
       endRun('dead');
     }
+  }
+
+  function shieldBurst(p) {
+    const radius = 150;
+    const dmg = 30 + (p.shieldMax || 1) * 12 + game.level * 2;
+    for (const enemy of [...game.enemies]) {
+      if (enemy.dead) continue;
+      if (Math.hypot(enemy.x - p.x, enemy.y - p.y) < radius + enemy.r) {
+        damageEnemy(enemy, dmg, false, 'explosion');
+      }
+    }
+    const boss = game.boss;
+    if (boss && boss.hp > 0 && Math.hypot(boss.x - p.x, boss.y - p.y) < radius + boss.r) {
+      damageBoss(dmg, false);
+    }
+    p.hp = Math.min(p.maxHp, p.hp + 5);
+    game.shockwaves.push({
+      x: p.x,
+      y: p.y,
+      r: 16,
+      maxR: radius,
+      life: 0.38,
+      maxLife: 0.38,
+      color: COLORS.cyan,
+      width: 4
+    });
+    game.shake = Math.max(game.shake, 6);
+    sfx('bomb');
   }
 
   // ---------- entities and combat resolution ----------
@@ -1426,9 +1770,13 @@
     if (!base) return;
     const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
     const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
-    const hpMul = (1 + (0.85 * Math.min(game.t, 300)) / 120) * (1 + threat * 0.16) * (1 + late * 0.0018);
-    const speedMul = 1 + Math.min(0.45, threat * 0.015);
-    const contactMul = 1 + threat * 0.04 + late * 0.0007;
+    const affix = game.affixEffects || {};
+    const hpMul = (1 + (0.85 * Math.min(game.t, 300)) / 120)
+      * (1 + threat * 0.16)
+      * (1 + late * 0.0018)
+      * (affix.enemyHp || 1);
+    const speedMul = (1 + Math.min(0.45, threat * 0.015)) * (affix.enemySpeed || 1);
+    const contactMul = (1 + threat * 0.04 + late * 0.0007) * (affix.enemyDamage || 1);
     const id = ++game.enemyIdCounter;
     const x = nx * W;
     const y = ny * H;
@@ -1695,6 +2043,9 @@
     if (p && p.lifesteal > 0 && p.hp > 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + p.lifesteal);
     }
+    if (p && game.evolutions.bloodloop && p.hp > 0 && p.hp < p.maxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + Math.max(1, p.maxHp * 0.01));
+    }
 
     if (p && p.explode > 0 && source !== 'explosion') {
       const radius = 60 + p.explode * 15;
@@ -1729,6 +2080,7 @@
   function damageBoss(dmg, crit) {
     const b = game.boss;
     if (!b || b.hp <= 0) return;
+    if (b.armor) dmg *= 1 - b.armor;
     b.hp -= dmg;
     if (b.hp < 0) b.hp = 0;
     b.flash = 0.08;
@@ -1758,12 +2110,17 @@
     if (!game || game.boss || game.t < game.nextBossAt) return;
 
     const tier = game.bossKills || 0;
+    const kind = BOSS_KINDS[tier % BOSS_KINDS.length];
     const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
     const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
-    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.12) * (1 + late * 0.0012);
+    const affix = game.affixEffects || {};
+    const kindHp = kind.id === 'armored' ? 1.18 : kind.id === 'summoner' ? 0.9 : kind.id === 'fan' ? 0.94 : 1;
+    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.12) * (1 + late * 0.0012) * (affix.enemyHp || 1) * kindHp;
     const radius = 38 + Math.min(8, tier * 1.5);
-    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.25, threat * 0.012));
-    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.04 + late * 0.0007);
+    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.25, threat * 0.012)) * (affix.enemySpeed || 1);
+    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.04 + late * 0.0007) * (affix.enemyDamage || 1);
+    const ringFactor = kind.id === 'summoner' ? 0.68 : kind.id === 'fan' ? 0.72 : kind.id === 'armored' ? 0.85 : 1;
+    const ringCount = Math.max(8, Math.round((14 + Math.min(6, tier * 2) + Math.min(10, Math.floor(threat / 2))) * ringFactor));
 
     for (const e of game.enemies) {
       if (!e.dead) {
@@ -1783,11 +2140,17 @@
       hp: maxHp,
       maxHp,
       tier,
+      kind: kind.id,
+      kindName: kind.name,
+      kindColor: kind.color,
+      armor: kind.id === 'armored' ? (0.28 + Math.min(0.2, tier * 0.015)) : 0,
+      summonCd: kind.id === 'summoner' ? 5 : 0,
+      fanCd: kind.id === 'fan' ? 3 : 0,
       baseSpeed,
       speed: baseSpeed,
       phase2: false,
       ringCd: 1.8,
-      ringCount: 14 + Math.min(6, tier * 2) + Math.min(10, Math.floor(threat / 2)),
+      ringCount,
       ringSpeed: 108 + Math.min(24, tier * 3) + Math.min(40, threat * 2),
       dashSpeed: 330 * (1 + Math.min(0.25, threat * 0.012)),
       chargeCd: 4.5,
@@ -1825,6 +2188,7 @@
     if (!b || !p || b.hp <= 0) return;
 
     const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
+    const tier = b.tier || 0;
     b.age += dt;
     b.flash = Math.max(0, b.flash - dt);
     b.slowT = Math.max(0, b.slowT - dt);
@@ -1884,6 +2248,52 @@
         b.windT = b.phase2 ? 0.55 : 0.68;
         b.aimAngle = Math.atan2(dy, dx);
         sfx('charge');
+      }
+    }
+
+    if (b.kind === 'summoner') {
+      b.summonCd -= dt;
+      if (b.summonCd <= 0) {
+        b.summonCd = Math.max(4.2, 7.2 - Math.min(2, threat * 0.06) - Math.min(1.2, tier * 0.08));
+        const adds = 2 + (b.phase2 ? 1 : 0);
+        const limit = enemyLimit();
+        const types = b.phase2 ? ['chaser', 'charger', 'shooter'] : ['chaser', 'chaser', 'charger'];
+        for (let i = 0; i < adds; i++) {
+          if (game.enemies.length >= limit) break;
+          const ang = (i / adds) * Math.PI * 2 + Math.random() * 0.8;
+          const nx = (b.x + Math.cos(ang) * (b.r + 26)) / W;
+          const ny = (b.y + Math.sin(ang) * (b.r + 26)) / H;
+          spawnEnemy(types[Math.floor(Math.random() * types.length)], nx, ny);
+        }
+        game.shockwaves.push({
+          x: b.x,
+          y: b.y,
+          r: 10,
+          maxR: 110,
+          life: 0.35,
+          maxLife: 0.35,
+          color: b.kindColor || COLORS.green,
+          width: 3
+        });
+        sfx('pick');
+      }
+    } else if (b.kind === 'fan') {
+      b.fanCd -= dt;
+      if (b.fanCd <= 0) {
+        b.fanCd = Math.max(2, 3.7 - Math.min(1.2, threat * 0.045) - Math.min(0.5, tier * 0.04));
+        const aim = Math.atan2(dy, dx);
+        const count = 5 + (b.phase2 ? 2 : 0);
+        for (let i = 0; i < count; i++) {
+          const a = aim + (i - (count - 1) / 2) * 0.15;
+          fireEnemyBullet(
+            b.x + Math.cos(a) * (b.r + 4),
+            b.y + Math.sin(a) * (b.r + 4),
+            a,
+            150,
+            enemyThreatDamage(6)
+          );
+        }
+        sfx('shoot');
       }
     }
 
@@ -2360,7 +2770,7 @@
     updateItems(dt);
     cleanupDead();
 
-    if (game.mode === 'daily' && game.t >= RUN_TIME) {
+    if ((game.mode === 'daily' || game.mode === 'weekly') && game.t >= RUN_TIME) {
       endRun('time');
       return;
     }
@@ -2374,7 +2784,7 @@
     if (!game || game.state !== 'playing') return;
 
     const score = computeScore(reason === 'win' ? 1000 : 0);
-    const time = game.mode === 'daily' ? Math.min(game.t, RUN_TIME) : game.t;
+    const time = game.mode === 'daily' || game.mode === 'weekly' ? Math.min(game.t, RUN_TIME) : game.t;
 
     if (reason === 'win') {
       if (game.boss) {
@@ -2426,6 +2836,17 @@
       } else {
         save.streak = Math.max(1, save.streak || 1);
       }
+    } else if (mode === 'weekly') {
+      const wk = game.weekKey || weekKey();
+      if (save.weeklyKey !== wk) {
+        save.weeklyKey = wk;
+        save.weeklyBest = 0;
+      }
+      if (score > (save.weeklyBest || 0)) {
+        save.weeklyBest = score;
+        newBest = true;
+      }
+      save.weeklyRuns = (save.weeklyRuns || 0) + 1;
     } else {
       if (score > (save.endlessBest || 0)) {
         save.endlessBest = score;
@@ -2449,6 +2870,9 @@
       todayBest: save.todayDate === date ? save.todayBest : 0,
       best: save.best || 0,
       endlessBest: save.endlessBest || 0,
+      weeklyBest: save.weeklyKey === (game.weekKey || weekKey()) ? save.weeklyBest || 0 : 0,
+      weekKey: game.weekKey || '',
+      affixNames: (game.affixes || []).map((affix) => affix.name),
       dateKey: date,
       runId: game.runId
     };
@@ -2457,6 +2881,7 @@
     game.state = 'result';
     resetJoystick();
     el.hud.classList.add('hidden');
+    if (el.dashBtn) el.dashBtn.classList.add('hidden');
     el.result.classList.add('hidden');
 
     if (reason === 'win') sfx('win');
@@ -2491,6 +2916,7 @@
 
   function renderResult(result) {
     const endless = result.mode === 'endless';
+    const weekly = result.mode === 'weekly';
     const win = result.reason === 'win' && !endless;
 
     resetUploadUI();
@@ -2500,19 +2926,26 @@
         ? `无尽模式 · 击败 ${result.bossKills} 个 Boss`
         : '无尽模式';
       el.resultTitle.textContent = '无尽结束';
+    } else if (weekly) {
+      el.resultBadge.textContent = win ? '每周挑战 · BOSS 已击败' : result.reason === 'dead' ? '每周挑战 · 你倒下了' : '每周挑战 · Boss 还没倒下';
+      el.resultTitle.textContent = win ? '周赛通关！' : result.reason === 'dead' ? '阵亡' : '时间到';
     } else {
       el.resultBadge.textContent = win ? 'BOSS 已击败' : result.reason === 'dead' ? '你倒下了' : 'Boss 还没倒下';
       el.resultTitle.textContent = win ? '通关！' : result.reason === 'dead' ? '阵亡' : '时间到';
     }
-    el.newRecord.textContent = endless ? '无尽新纪录' : '今日新纪录';
+    el.newRecord.textContent = endless ? '无尽新纪录' : weekly ? '本周新纪录' : '今日新纪录';
     el.newRecord.classList.toggle('hidden', !result.newBest);
     el.resultTime.textContent = fmtTime(result.time);
     el.resultKills.textContent = fmtNum(result.kills);
     el.resultLevel.textContent = String(result.level);
     if (endless) {
       el.resultBest.innerHTML = `无尽最高 <b>${fmtNum(result.endlessBest)}</b> · 本局击败 <b>${result.bossKills}</b> 个 Boss`;
+    } else if (weekly) {
+      const affixText = result.affixNames && result.affixNames.length ? ` · 词缀 <b>${escapeHtml(result.affixNames.join(' + '))}</b>` : '';
+      el.resultBest.innerHTML = `本周最佳 <b>${fmtNum(result.weeklyBest)}</b>${affixText}`;
     } else {
-      el.resultBest.innerHTML = `今日最佳 <b>${fmtNum(result.todayBest)}</b> · 历史最高 <b>${fmtNum(result.best)}</b>`;
+      const affixText = result.affixNames && result.affixNames.length ? ` · 今日词缀 <b>${escapeHtml(result.affixNames[0])}</b>` : '';
+      el.resultBest.innerHTML = `今日最佳 <b>${fmtNum(result.todayBest)}</b> · 历史最高 <b>${fmtNum(result.best)}</b>${affixText}`;
     }
     el.shareBtn.textContent = '复制战绩';
     animateCount(el.resultScore, result.score, 600);
@@ -2525,9 +2958,14 @@
     let text;
     if (r.mode === 'endless') {
       text = `【每日一局·无尽】存活${fmtTime(r.time)}｜击败${r.bossKills}个Boss｜击杀${r.kills}｜等级${r.level}｜${r.score}分，你能撑多久？`;
+    } else if (r.mode === 'weekly') {
+      const status = r.reason === 'win' ? '通关' : r.reason === 'dead' ? '阵亡' : '时间到';
+      const affix = r.affixNames && r.affixNames.length ? `｜词缀${r.affixNames.join('+')}` : '';
+      text = `【每日一局·每周挑战】${weekLabel(r.weekKey)}｜${r.score}分｜${status}${affix}｜存活${fmtTime(r.time)}｜击杀${r.kills}｜等级${r.level}`;
     } else {
       const status = r.reason === 'win' ? '通关' : r.reason === 'dead' ? '阵亡' : '时间到';
-      text = `【每日一局】${dateLabelShort(r.dateKey)}｜${r.score}分｜${status}｜存活${fmtTime(r.time)}｜击杀${r.kills}｜等级${r.level}，今天你多少？`;
+      const affix = r.affixNames && r.affixNames.length ? `｜词缀${r.affixNames[0]}` : '';
+      text = `【每日一局】${dateLabelShort(r.dateKey)}｜${r.score}分｜${status}${affix}｜存活${fmtTime(r.time)}｜击杀${r.kills}｜等级${r.level}，今天你多少？`;
     }
     if ((location.protocol === 'http:' || location.protocol === 'https:') && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       text += `\n${location.origin}${location.pathname}`;
@@ -2626,6 +3064,7 @@
   async function fetchLeaderboardData(mode) {
     const params = new URLSearchParams({ mode });
     if (mode === 'daily') params.set('date', dateKey());
+    else if (mode === 'weekly') params.set('week', weekKey());
     if (save && save.playerId) params.set('playerId', save.playerId);
     const response = await fetchWithTimeout(`${LEADERBOARD_API}?${params.toString()}`, {
       headers: { Accept: 'application/json' }
@@ -2644,22 +3083,32 @@
 
   function setLeaderboardTabs(mode) {
     const daily = mode === 'daily';
+    const endless = mode === 'endless';
+    const weekly = mode === 'weekly';
     el.lbDailyTab.classList.toggle('is-active', daily);
-    el.lbEndlessTab.classList.toggle('is-active', !daily);
+    el.lbEndlessTab.classList.toggle('is-active', endless);
+    el.lbWeeklyTab.classList.toggle('is-active', weekly);
     el.lbDailyTab.setAttribute('aria-selected', String(daily));
-    el.lbEndlessTab.setAttribute('aria-selected', String(!daily));
+    el.lbEndlessTab.setAttribute('aria-selected', String(endless));
+    el.lbWeeklyTab.setAttribute('aria-selected', String(weekly));
   }
 
   function renderLeaderboard(data) {
-    const mode = data.mode === 'endless' ? 'endless' : 'daily';
+    const mode = data.mode === 'endless' ? 'endless' : data.mode === 'weekly' ? 'weekly' : 'daily';
     leaderboardMode = mode;
     setLeaderboardTabs(mode);
 
     const total = Number(data.total) || 0;
-    const date = mode === 'daily' ? (data.date || dateKey()) : '';
+    const period = mode === 'daily'
+      ? (data.date || dateKey())
+      : mode === 'weekly'
+        ? (data.week || weekKey())
+        : '';
     el.lbMeta.textContent = mode === 'daily'
-      ? `${dateLabelShort(date)} · 共 ${fmtNum(total)} 人`
-      : `共 ${fmtNum(total)} 人上榜`;
+      ? `${dateLabelShort(period)} · 共 ${fmtNum(total)} 人`
+      : mode === 'weekly'
+        ? `${weekLabel(period)} · 共 ${fmtNum(total)} 人`
+        : `共 ${fmtNum(total)} 人上榜`;
 
     const rows = Array.isArray(data.list) ? data.list : [];
     if (!rows.length) {
@@ -2671,7 +3120,7 @@
         const meClass = row.me ? ' is-me' : '';
         const tags = [];
         if (row.me) tags.push('<span class="lb-tag lb-tag-me">我</span>');
-        if (mode === 'daily' && row.win) tags.push('<span class="lb-tag">通关</span>');
+        if ((mode === 'daily' || mode === 'weekly') && row.win) tags.push('<span class="lb-tag">通关</span>');
         const boss = mode === 'endless' && Number(row.bossKills) > 0
           ? ` · Boss ${fmtNum(row.bossKills)}`
           : '';
@@ -2697,7 +3146,11 @@
     const requestId = ++leaderboardRequest;
     const mode = leaderboardMode;
     setLeaderboardTabs(mode);
-    el.lbMeta.textContent = mode === 'daily' ? `${dateLabelShort(dateKey())} · 读取中…` : '读取中…';
+    el.lbMeta.textContent = mode === 'daily'
+      ? `${dateLabelShort(dateKey())} · 读取中…`
+      : mode === 'weekly'
+        ? `${weekLabel(weekKey())} · 读取中…`
+        : '读取中…';
     el.lbList.innerHTML = '<div class="lb-empty">正在读取榜单…</div>';
     el.lbSelf.innerHTML = '';
     el.lbRefreshBtn.disabled = true;
@@ -2717,7 +3170,7 @@
   }
 
   function openLeaderboard(mode) {
-    leaderboardMode = mode === 'endless' ? 'endless' : 'daily';
+    leaderboardMode = mode === 'endless' ? 'endless' : mode === 'weekly' ? 'weekly' : 'daily';
     el.leaderboard.classList.remove('hidden');
     loadLeaderboard();
     sfx('click');
@@ -2767,7 +3220,6 @@
       playerId: save.playerId,
       name,
       mode: result.mode,
-      date: result.dateKey,
       score: result.score,
       time: result.time,
       kills: result.kills,
@@ -2775,6 +3227,8 @@
       bossKills: result.bossKills,
       win: result.reason === 'win'
     };
+    if (result.mode === 'daily') payload.date = result.dateKey;
+    else if (result.mode === 'weekly') payload.week = result.weekKey;
 
     try {
       const data = await submitLeaderboardEntry(payload);
@@ -2801,6 +3255,123 @@
       el.uploadStatus.textContent = leaderboardErrorMessage(error);
       el.uploadStatus.classList.add('is-error');
     }
+  }
+
+  // ---------- pause stats and codex ----------
+
+  function modeName(mode) {
+    if (mode === 'endless') return '无尽模式';
+    if (mode === 'weekly') return '每周挑战';
+    return '每日挑战';
+  }
+
+  function updatePauseStats() {
+    if (!el.pauseStats || !game || !game.player) return;
+    const p = game.player;
+    const spreadBullets = (p.spread || 0) * 2;
+    const fanBullets = game.evolutions && game.evolutions.fan ? 2 : 0;
+    const volley = (p.multishot || 1) + spreadBullets * 0.65 + fanBullets * 0.8;
+    const critFactor = 1 + (p.crit || 0) * ((p.critMul || 2) - 1);
+    const interval = Math.max(0.05, p.fireInterval * (p.rapidT > 0 ? 0.5 : 1));
+    const dps = Math.max(0, p.damage * volley * critFactor / interval);
+    const affixText = (game.affixes || []).map((affix) => affix.name).join(' + ') || '无';
+    const activeEvolutions = EVOLUTIONS.filter((evolution) => game.evolutions && game.evolutions[evolution.id]);
+    const evolutionText = activeEvolutions.length
+      ? activeEvolutions.map((evolution) => evolution.name).join(' / ')
+      : '尚未解锁';
+    const bossText = game.mode === 'endless'
+      ? `${game.boss ? `${game.boss.kindName || '环形'} ` : ''}${fmtNum(game.bossKills || 0)} 杀`
+      : game.boss ? (game.boss.kindName || '环形') : '未出现';
+    const rows = [
+      ['模式', modeName(game.mode)],
+      ['时间', fmtTime(game.t)],
+      ['击杀', fmtNum(game.kills)],
+      ['等级', `Lv ${game.level}`],
+      ['Boss', bossText],
+      ['DPS', fmtNum(dps)],
+      ['血量', `${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}`],
+      ['伤害', fmtNum(p.damage)],
+      ['射速', `${(1 / interval).toFixed(1)}/s`],
+      ['暴击', `${Math.round((p.crit || 0) * 100)}% × ${(p.critMul || 2).toFixed(1)}`],
+      ['护甲', `${Math.round((p.armor || 0) * 100)}%`],
+      ['闪避', p.dashCd > 0.001 ? `${p.dashCd.toFixed(1)}s` : '就绪']
+    ];
+    if (game.mode === 'endless') {
+      rows.splice(1, 0, ['威胁', `Lv ${threatLevelAt(game.t)}`]);
+    }
+    el.pauseStats.innerHTML = rows.map(([label, value]) => (
+      `<div class="pause-stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
+    )).join('')
+      + `<div class="pause-stat wide"><span>词缀</span><strong>${escapeHtml(affixText)}</strong></div>`
+      + `<div class="pause-stat wide"><span>组合</span><strong>${escapeHtml(evolutionText)}</strong></div>`;
+  }
+
+  function codexTabs() {
+    if (!el.codexTabs || typeof el.codexTabs.querySelectorAll !== 'function') return [];
+    return Array.from(el.codexTabs.querySelectorAll('[data-codex-tab]'));
+  }
+
+  function renderCodex(tab) {
+    if (!el.codexBody) return;
+    codexTab = ['upgrades', 'evolutions', 'enemies', 'bosses', 'items', 'affixes'].includes(tab) ? tab : 'upgrades';
+    codexTabs().forEach((button) => button.classList.toggle('is-active', button.dataset.codexTab === codexTab));
+
+    let html = '';
+    if (codexTab === 'upgrades') {
+      html += '<div class="codex-card"><p class="codex-meta">共 24 种强化，另有无尽兜底选项。每次升级从两项中选择一项。</p></div>';
+      for (const def of [...UPGRADES, ...FALLBACKS]) {
+        const maxLabel = def.fallback ? '兜底' : Number.isFinite(def.max) ? `${def.max} 级` : '无限';
+        const scope = def.fallback ? '即时' : def.endlessOnly ? '无尽专属' : '通用';
+        html += `<div class="codex-card"><h3>${escapeHtml(def.name)}<span>${scope} · ${maxLabel}</span></h3><p>${escapeHtml(def.desc)}</p></div>`;
+      }
+    } else if (codexTab === 'evolutions') {
+      html += '<div class="codex-card"><p class="codex-meta">达到条件自动进化，立即生效。每个组合每局只能触发一次。</p></div>';
+      for (const evolution of EVOLUTIONS) {
+        const needText = Object.entries(evolution.need).map(([id, level]) => {
+          const def = getUpgradeDef(id);
+          return `${def ? def.name : id} ${level}级`;
+        }).join(' + ');
+        html += `<div class="codex-card"><h3>${evolution.icon || '◆'} ${escapeHtml(evolution.name)}<span>组合进化</span></h3><p>${escapeHtml(evolution.desc)}</p><div class="codex-meta">条件：${escapeHtml(needText)}</div></div>`;
+      }
+    } else if (codexTab === 'enemies') {
+      html += '<div class="codex-card"><p class="codex-meta">以下为 0 秒、无威胁、非精英时的基础值；实际战斗会受时间、词缀、威胁和精英加成。</p></div>';
+      for (const [kind, base] of Object.entries(ENEMY_TYPES)) {
+        const guide = ENEMY_GUIDES[kind] || { name: kind, desc: '' };
+        const meta = `HP ${base.hp} · 速度 ${base.speed} · 碰撞 ${base.contact} · 经验 ${base.xp}${base.armor ? ` · 护甲 ${Math.round(base.armor * 100)}%` : ''}`;
+        html += `<div class="codex-card"><h3>${escapeHtml(guide.name)}<span>普通敌人</span></h3><p>${escapeHtml(guide.desc)}</p><div class="codex-meta">${escapeHtml(meta)}</div></div>`;
+      }
+      for (const elite of ELITES) {
+        html += `<div class="codex-card"><h3>精英 · ${escapeHtml(elite.name)}<span>威胁 2 级起</span></h3><p>${escapeHtml(elite.desc)}</p><div class="codex-meta">外圈颜色会提示精英类型；掉落道具概率 ×1.6。</div></div>`;
+      }
+    } else if (codexTab === 'bosses') {
+      html += '<div class="codex-card"><p class="codex-meta">Boss 按击败数量轮换：环形 → 召唤 → 扇射 → 装甲 → 环形……；血量减半进入二阶段。</p></div>';
+      for (const kind of BOSS_KINDS) {
+        html += `<div class="codex-card"><h3>${escapeHtml(kind.name)} Boss<span>Boss 类型</span></h3><p>${escapeHtml(kind.desc)}</p><div class="codex-meta">登场时会有大范围冲击波，存在期间普通刷怪暂停。</div></div>`;
+      }
+    } else if (codexTab === 'items') {
+      html += '<div class="codex-card"><p class="codex-meta">无尽模式专属。Boss 必掉一个，精英掉落率更高。</p></div>';
+      for (const [id, def] of Object.entries(ITEMS)) {
+        html += `<div class="codex-card"><h3>${def.icon || '◆'} ${escapeHtml(def.name)}<span>道具</span></h3><p>${escapeHtml(ITEM_GUIDES[id] || '')}</p></div>`;
+      }
+    } else if (codexTab === 'affixes') {
+      html += '<div class="codex-card"><p class="codex-meta">每日挑战带 1 个词缀，每周挑战带 2 个；同一期内所有玩家相同。</p></div>';
+      for (const affix of AFFIXES) {
+        html += `<div class="codex-card"><h3>${escapeHtml(affix.name)}<span>词缀</span></h3><p>${escapeHtml(affix.desc)}</p></div>`;
+      }
+    }
+    el.codexBody.innerHTML = html;
+  }
+
+  function openCodex(tab) {
+    if (!el.codex) return;
+    if (tab) codexTab = tab;
+    el.codex.classList.remove('hidden');
+    renderCodex(codexTab);
+    sfx('click');
+  }
+
+  function closeCodex() {
+    if (el.codex) el.codex.classList.add('hidden');
   }
 
   // ---------- drawing ----------
@@ -3141,7 +3712,7 @@
     const b = game.boss;
     if (!b) return;
     const tier = b.tier || 0;
-    const tierColor = tier % 2 === 0 ? COLORS.pink : '#c084fc';
+    const tierColor = b.kindColor || (tier % 2 === 0 ? COLORS.pink : '#c084fc');
     const main = b.flash > 0 ? '#ffffff' : b.phase2 ? '#ffb84d' : tierColor;
 
     if (b.state === 'wind') {
@@ -3537,8 +4108,17 @@
   function bindEvents() {
     el.startBtn.addEventListener('click', () => startRun('daily'));
     el.endlessBtn.addEventListener('click', () => startRun('endless'));
+    el.weeklyBtn.addEventListener('click', () => startRun('weekly'));
     el.helpBtn.addEventListener('click', openHelp);
     el.closeHelpBtn.addEventListener('click', closeHelp);
+    el.helpCodexBtn.addEventListener('click', () => openCodex('upgrades'));
+    el.pauseCodexBtn.addEventListener('click', () => openCodex('upgrades'));
+    el.closeCodexBtn.addEventListener('click', closeCodex);
+    el.codexCloseBtn.addEventListener('click', closeCodex);
+    el.codexTabs.addEventListener('click', (event) => {
+      const button = event.target && event.target.closest ? event.target.closest('[data-codex-tab]') : null;
+      if (button) renderCodex(button.dataset.codexTab);
+    });
     el.leaderboardBtn.addEventListener('click', () => openLeaderboard('daily'));
     el.closeLeaderboardBtn.addEventListener('click', closeLeaderboard);
     el.lbCloseBtn.addEventListener('click', closeLeaderboard);
@@ -3551,8 +4131,16 @@
       leaderboardMode = 'endless';
       loadLeaderboard();
     });
+    el.lbWeeklyTab.addEventListener('click', () => {
+      leaderboardMode = 'weekly';
+      loadLeaderboard();
+    });
     el.resultLeaderboardBtn.addEventListener('click', () => {
-      const mode = game && game.result && game.result.mode === 'endless' ? 'endless' : 'daily';
+      const mode = game && game.result && game.result.mode === 'weekly'
+        ? 'weekly'
+        : game && game.result && game.result.mode === 'endless'
+          ? 'endless'
+          : 'daily';
       openLeaderboard(mode);
     });
     el.uploadScoreBtn.addEventListener('click', uploadScore);
@@ -3583,6 +4171,16 @@
     canvas.addEventListener('lostpointercapture', onPointerUp);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    el.dashBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dash();
+    });
+    el.dashBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      dash();
+    });
+
     const moveKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
     window.addEventListener('keydown', (e) => {
       ensureAudio();
@@ -3592,6 +4190,11 @@
       }
 
       if (!game) return;
+      if ((e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && game.state === 'playing' && !e.repeat) {
+        e.preventDefault();
+        dash();
+        return;
+      }
       if (game.state === 'upgrade' && !e.repeat) {
         if (e.code === 'Digit1' || e.code === 'Numpad1') {
           e.preventDefault();
@@ -3601,7 +4204,8 @@
           chooseUpgrade(1);
         }
       } else if (e.code === 'Escape') {
-        if (!el.leaderboard.classList.contains('hidden')) closeLeaderboard();
+        if (!el.codex.classList.contains('hidden')) closeCodex();
+        else if (!el.leaderboard.classList.contains('hidden')) closeLeaderboard();
         else if (!el.help.classList.contains('hidden')) closeHelp();
         else if (game.state === 'playing' || game.state === 'paused') togglePause();
       }
@@ -3669,6 +4273,7 @@
       killBoss,
       spawnEnemy,
       damageEnemy,
+      damageBoss,
       damagePlayer,
       update,
       buildSchedule,
@@ -3681,6 +4286,14 @@
       enemyThreatDamage,
       spawnItem,
       applyItem,
+      dash,
+      checkEvolutions,
+      openCodex,
+      closeCodex,
+      renderCodex,
+      updatePauseStats,
+      weekKey,
+      pickAffixes,
       openLeaderboard,
       closeLeaderboard,
       uploadScore,
