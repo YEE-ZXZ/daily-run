@@ -26,6 +26,7 @@
         <div class="xp-track"><div id="xpFill" class="xp-fill"></div></div>
         <div class="hud-meta"><span id="scoreText">0</span><span id="levelText">Lv 1</span></div>
       </div>
+      <div id="buffText" class="hud-buffs hidden"></div>
       <div id="bossBar" class="boss-bar hidden">
         <div class="boss-label"><span>BOSS</span><span id="bossPhase">PHASE 1</span></div>
         <div class="boss-track"><div id="bossFill" class="boss-fill"></div></div>
@@ -56,7 +57,7 @@
           <button id="helpBtn" class="btn ghost" type="button">怎么玩</button>
           <span id="seedLabel" class="seed">题面 —</span>
         </div>
-        <div class="home-note">每日挑战 0 点刷新 · 无尽模式随时冲分</div>
+        <div class="home-note">每日挑战 0 点刷新 · 无尽模式等级不封顶</div>
       </div>
     </section>
 
@@ -90,7 +91,9 @@
           <li><b>攻击</b>：自动瞄准并射击最近的敌人，不需要按开火键。</li>
           <li><b>升级</b>：击杀掉经验，升级后从两项强化中选一项。</li>
           <li><b>每日</b>：撑过三波，在 3 分钟内击败 Boss；每天同一套题面。</li>
-          <li><b>无尽</b>：没有时间上限，Boss 会周期性登场并越来越强，活多久、打多高都算分。</li>
+          <li><b>无尽</b>：没有时间上限，等级也不封顶；Boss 会周期性登场并越来越强，击杀还会掉落道具，活多久、打多高都算分。</li>
+          <li><b>道具</b>：无尽模式专属。急救包回血，超频芯片短时射速翻倍，引力核心吸走全部经验，湮灭弹清场；Boss 必掉。</li>
+          <li><b>新强化</b>：护甲、暴伤、汲取、巨弹、散射；无尽还会出现可无限叠加的超频核心、生命回路和寻宝雷达。</li>
           <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲，以及多阶段 Boss。</li>
         </ul>
         <button id="closeHelpBtn" class="btn primary" type="button">知道了</button>
