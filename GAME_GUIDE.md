@@ -4,7 +4,7 @@
 >
 > 在线玩：<https://yee-zxz.github.io/daily-run/>
 >
-> 更新日志：[CHANGELOG.md](CHANGELOG.md) · 后续更新建议：[ROADMAP.md](ROADMAP.md)
+> 相关文档：[更新日志](CHANGELOG.md) · [后续更新建议](ROADMAP.md) · [离线阅读版](docs.html)
 
 ## 1. 游戏是什么
 
