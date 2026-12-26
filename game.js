@@ -6,7 +6,7 @@
   const RUN_TIME = 180;
   const BOSS_AT = 120;
   const BOSS_RESPAWN_TIME = 80;
-  const THREAT_START = 180;
+  const THREAT_START = 240;
   const THREAT_STEP = 60;
   const MAX_ENEMIES = 70;
   const DASH_COOLDOWN = 3.2;
@@ -433,7 +433,7 @@
   function enemyThreatDamage(baseDamage) {
     if (!game) return baseDamage;
     let mult = game.affixEffects && game.affixEffects.enemyDamage ? game.affixEffects.enemyDamage : 1;
-    if (game.mode === 'endless') mult *= 1 + threatLevelAt(game.t) * 0.035;
+    if (game.mode === 'endless') mult *= 1 + threatLevelAt(game.t) * 0.020;
     return baseDamage * mult;
   }
 
@@ -855,16 +855,16 @@
       const kind = endlessKind(t, rng);
       const threat = threatLevelAt(t);
       const baseInterval = Math.max(0.55, 1.25 - t * 0.0011);
-      const intensity = 1 + threat * 0.08;
-      const burstChance = Math.min(0.62, 0.04 + Math.min(0.22, t / 1800) + threat * 0.02);
+      const intensity = 1 + threat * 0.055;
+      const burstChance = Math.min(0.55, 0.04 + Math.min(0.22, t / 1800) + threat * 0.012);
       const burst = rng() < burstChance;
       let count = burst ? 2 : 1;
-      if (threat >= 8 && rng() < Math.min(0.3, (threat - 7) * 0.04)) count += 1;
+      if (threat >= 12 && rng() < Math.min(0.18, (threat - 11) * 0.025)) count += 1;
       for (let i = 0; i < count; i++) {
         const pos = randomEdge(rng);
         list.push({ t, kind, nx: pos.nx, ny: pos.ny });
       }
-      t += Math.max(0.28, baseInterval / intensity) * (0.86 + rng() * 0.28);
+      t += Math.max(0.32, baseInterval / intensity) * (0.86 + rng() * 0.28);
     }
     list.sort((a, b) => a.t - b.t);
     return list;
@@ -1191,7 +1191,7 @@
       el.modeTitle.textContent = '无尽模式';
       el.modeBadge.textContent = '无上限';
       el.modeDesc.textContent = '没有时间上限 · 等级不封顶';
-      el.modeAffix.textContent = '3:00 后威胁升级 · 掉落道具 · Boss 越打越强';
+      el.modeAffix.textContent = '4:00 后威胁升级 · 掉落道具 · Boss 越打越强';
       el.modeBestLabel.textContent = '无尽最高';
       el.modeBest.textContent = fmtNum(endlessBest);
       el.startBtn.textContent = endlessBest > 0 ? '再玩一次' : '开始无尽模式';
@@ -1921,12 +1921,12 @@
   function enemyLimit() {
     if (!game) return MAX_ENEMIES;
     if (game.mode !== 'endless') return MAX_ENEMIES;
-    return MAX_ENEMIES + Math.min(20, threatLevelAt(game.t) * 2);
+    return MAX_ENEMIES + Math.min(12, Math.floor(threatLevelAt(game.t) * 1.5));
   }
 
   function makeElite(enemy, threat) {
     if (threat < 2 || enemy.kind === 'spawnling') return;
-    if (Math.random() >= Math.min(0.16, (threat - 1) * 0.013)) return;
+    if (Math.random() >= Math.min(0.12, (threat - 1) * 0.010)) return;
     const roll = Math.random();
     if (roll < 0.36) {
       enemy.elite = 'swift';
@@ -1958,11 +1958,11 @@
     const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
     const affix = game.affixEffects || {};
     const hpMul = (1 + (0.85 * Math.min(game.t, 300)) / 120)
-      * (1 + threat * 0.16)
-      * (1 + late * 0.0018)
+      * (1 + threat * 0.12)
+      * (1 + late * 0.0012)
       * (affix.enemyHp || 1);
-    const speedMul = (1 + Math.min(0.45, threat * 0.015)) * (affix.enemySpeed || 1);
-    const contactMul = (1 + threat * 0.04 + late * 0.0007) * (affix.enemyDamage || 1);
+    const speedMul = (1 + Math.min(0.35, threat * 0.010)) * (affix.enemySpeed || 1);
+    const contactMul = (1 + threat * 0.03 + late * 0.0005) * (affix.enemyDamage || 1);
     const id = ++game.enemyIdCounter;
     const x = nx * W;
     const y = ny * H;
@@ -2301,12 +2301,12 @@
     const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
     const affix = game.affixEffects || {};
     const kindHp = kind.id === 'armored' ? 1.18 : kind.id === 'summoner' ? 0.9 : kind.id === 'fan' ? 0.94 : 1;
-    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.12) * (1 + late * 0.0012) * (affix.enemyHp || 1) * kindHp;
+    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.08) * (1 + late * 0.0008) * (affix.enemyHp || 1) * kindHp;
     const radius = 38 + Math.min(8, tier * 1.5);
-    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.25, threat * 0.012)) * (affix.enemySpeed || 1);
-    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.04 + late * 0.0007) * (affix.enemyDamage || 1);
+    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.18, threat * 0.008)) * (affix.enemySpeed || 1);
+    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.03 + late * 0.0005) * (affix.enemyDamage || 1);
     const ringFactor = kind.id === 'summoner' ? 0.68 : kind.id === 'fan' ? 0.72 : kind.id === 'armored' ? 0.85 : 1;
-    const ringCount = Math.max(8, Math.round((14 + Math.min(6, tier * 2) + Math.min(10, Math.floor(threat / 2))) * ringFactor));
+    const ringCount = Math.max(8, Math.round((14 + Math.min(6, tier * 2) + Math.min(6, Math.floor(threat / 3))) * ringFactor));
 
     for (const e of game.enemies) {
       if (!e.dead) {
@@ -2330,15 +2330,15 @@
       kindName: kind.name,
       kindColor: kind.color,
       armor: kind.id === 'armored' ? (0.28 + Math.min(0.2, tier * 0.015)) : 0,
-      summonCd: kind.id === 'summoner' ? 5 : 0,
-      fanCd: kind.id === 'fan' ? 3 : 0,
+      summonCd: kind.id === 'summoner' ? 6 : 0,
+      fanCd: kind.id === 'fan' ? 4 : 0,
       baseSpeed,
       speed: baseSpeed,
       phase2: false,
       ringCd: 1.8,
       ringCount,
-      ringSpeed: 108 + Math.min(24, tier * 3) + Math.min(40, threat * 2),
-      dashSpeed: 330 * (1 + Math.min(0.25, threat * 0.012)),
+      ringSpeed: 108 + Math.min(24, tier * 3) + Math.min(30, threat * 1.5),
+      dashSpeed: 330 * (1 + Math.min(0.18, threat * 0.008)),
       chargeCd: 4.5,
       state: 'idle',
       windT: 0,
@@ -2440,8 +2440,8 @@
     if (b.kind === 'summoner') {
       b.summonCd -= dt;
       if (b.summonCd <= 0) {
-        b.summonCd = Math.max(4.2, 7.2 - Math.min(2, threat * 0.06) - Math.min(1.2, tier * 0.08));
-        const adds = 2 + (b.phase2 ? 1 : 0);
+        b.summonCd = Math.max(5.5, 9.0 - Math.min(1.5, threat * 0.05) - Math.min(1.2, tier * 0.06));
+        const adds = 2;
         const limit = enemyLimit();
         const types = b.phase2 ? ['chaser', 'charger', 'shooter'] : ['chaser', 'chaser', 'charger'];
         for (let i = 0; i < adds; i++) {
@@ -2466,9 +2466,9 @@
     } else if (b.kind === 'fan') {
       b.fanCd -= dt;
       if (b.fanCd <= 0) {
-        b.fanCd = Math.max(2, 3.7 - Math.min(1.2, threat * 0.045) - Math.min(0.5, tier * 0.04));
+        b.fanCd = Math.max(2.6, 4.8 - Math.min(1.2, threat * 0.035) - Math.min(0.5, tier * 0.04));
         const aim = Math.atan2(dy, dx);
-        const count = 5 + (b.phase2 ? 2 : 0);
+        const count = 5 + (b.phase2 ? 1 : 0);
         for (let i = 0; i < count; i++) {
           const a = aim + (i - (count - 1) / 2) * 0.15;
           fireEnemyBullet(
@@ -2493,7 +2493,7 @@
           const a = offset + (i * Math.PI * 2) / count;
           fireEnemyBullet(b.x + Math.cos(a) * (b.r + 4), b.y + Math.sin(a) * (b.r + 4), a, speed, enemyThreatDamage(8));
         }
-        b.ringCd = (b.phase2 ? 2.3 : 2.9) * (1 - Math.min(0.25, threat * 0.012));
+        b.ringCd = (b.phase2 ? 2.3 : 2.9) * (1 - Math.min(0.18, threat * 0.008));
       }
     }
 
