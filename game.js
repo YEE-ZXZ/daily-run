@@ -6,6 +6,8 @@
   const RUN_TIME = 180;
   const BOSS_AT = 120;
   const BOSS_RESPAWN_TIME = 80;
+  const THREAT_START = 180;
+  const THREAT_STEP = 60;
   const MAX_ENEMIES = 70;
   const MAX_LEVEL = 20;
   const STORE_KEY = 'daily-run-v1';
@@ -255,6 +257,16 @@
     if (level < XP_TO_NEXT.length) return XP_TO_NEXT[level];
     const over = level - (XP_TO_NEXT.length - 1);
     return Math.round(172 + over * 18 + (over * (over - 1)) / 2);
+  }
+
+  function threatLevelAt(t) {
+    if (!Number.isFinite(t) || t < THREAT_START) return 0;
+    return Math.floor((t - THREAT_START) / THREAT_STEP) + 1;
+  }
+
+  function enemyThreatDamage(baseDamage) {
+    if (!game || game.mode !== 'endless') return baseDamage;
+    return baseDamage * (1 + threatLevelAt(game.t) * 0.035);
   }
 
   // ---------- records ----------
@@ -621,6 +633,26 @@
         ['bomber', 10]
       ]);
     }
+    if (t >= 720) {
+      return weightedKind(rng, [
+        ['chaser', 22],
+        ['charger', 18],
+        ['shooter', 20],
+        ['splitter', 12],
+        ['bomber', 15],
+        ['tank', 13]
+      ]);
+    }
+    if (t >= 360) {
+      return weightedKind(rng, [
+        ['chaser', 26],
+        ['charger', 19],
+        ['shooter', 19],
+        ['splitter', 14],
+        ['bomber', 12],
+        ['tank', 10]
+      ]);
+    }
     return weightedKind(rng, [
       ['chaser', 30],
       ['charger', 18],
@@ -637,13 +669,18 @@
     let t = Math.max(from, 1.2);
     while (t < to) {
       const kind = endlessKind(t, rng);
-      const burst = rng() < 0.04 + Math.min(0.22, t / 1800);
-      const count = burst ? 2 : 1;
+      const threat = threatLevelAt(t);
+      const baseInterval = Math.max(0.55, 1.25 - t * 0.0011);
+      const intensity = 1 + threat * 0.08;
+      const burstChance = Math.min(0.62, 0.04 + Math.min(0.22, t / 1800) + threat * 0.02);
+      const burst = rng() < burstChance;
+      let count = burst ? 2 : 1;
+      if (threat >= 8 && rng() < Math.min(0.3, (threat - 7) * 0.04)) count += 1;
       for (let i = 0; i < count; i++) {
         const pos = randomEdge(rng);
         list.push({ t, kind, nx: pos.nx, ny: pos.ny });
       }
-      t += Math.max(0.55, 1.25 - t * 0.0011) * (0.86 + rng() * 0.28);
+      t += Math.max(0.28, baseInterval / intensity) * (0.86 + rng() * 0.28);
     }
     list.sort((a, b) => a.t - b.t);
     return list;
@@ -784,8 +821,14 @@
     }
 
     if (el.buffText) {
-      if (p && p.rapidT > 0) {
-        el.buffText.textContent = `超频 ${p.rapidT.toFixed(1)}s`;
+      const badges = [];
+      if (game.mode === 'endless') {
+        const threat = threatLevelAt(game.t);
+        if (threat > 0) badges.push(`威胁 Lv ${threat}`);
+      }
+      if (p && p.rapidT > 0) badges.push(`超频 ${p.rapidT.toFixed(1)}s`);
+      if (badges.length) {
+        el.buffText.textContent = badges.join(' · ');
         el.buffText.classList.remove('hidden');
       } else {
         el.buffText.textContent = '';
@@ -1345,16 +1388,52 @@
 
   // ---------- entities and combat resolution ----------
 
+  function enemyLimit() {
+    if (!game) return MAX_ENEMIES;
+    if (game.mode !== 'endless') return MAX_ENEMIES;
+    return MAX_ENEMIES + Math.min(20, threatLevelAt(game.t) * 2);
+  }
+
+  function makeElite(enemy, threat) {
+    if (threat < 2 || enemy.kind === 'spawnling') return;
+    if (Math.random() >= Math.min(0.16, (threat - 1) * 0.013)) return;
+    const roll = Math.random();
+    if (roll < 0.36) {
+      enemy.elite = 'swift';
+      enemy.speed *= 1.34;
+      enemy.speedMul *= 1.34;
+      enemy.hp *= 1.25;
+      enemy.xp = Math.max(1, Math.round(enemy.xp * 1.5));
+    } else if (roll < 0.68) {
+      enemy.elite = 'armored';
+      enemy.armor = Math.min(0.7, (enemy.armor || 0) + 0.3);
+      enemy.hp *= 1.4;
+      enemy.xp = Math.max(1, Math.round(enemy.xp * 1.6));
+    } else {
+      enemy.elite = 'giant';
+      enemy.r *= 1.24;
+      enemy.hp *= 1.65;
+      enemy.contact *= 1.2;
+      enemy.speed *= 0.92;
+      enemy.speedMul *= 0.92;
+      enemy.xp = Math.max(1, Math.round(enemy.xp * 1.8));
+    }
+    enemy.maxHp = enemy.hp;
+  }
+
   function spawnEnemy(kind, nx, ny) {
     const base = ENEMY_TYPES[kind];
     if (!base) return;
-    const hpMul = 1 + (0.85 * Math.min(game.t, 300)) / 120;
+    const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
+    const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
+    const hpMul = (1 + (0.85 * Math.min(game.t, 300)) / 120) * (1 + threat * 0.16) * (1 + late * 0.0018);
+    const speedMul = 1 + Math.min(0.45, threat * 0.015);
+    const contactMul = 1 + threat * 0.04 + late * 0.0007;
     const id = ++game.enemyIdCounter;
     const x = nx * W;
     const y = ny * H;
     const hp = base.hp * hpMul;
-
-    game.enemies.push({
+    const enemy = {
       id,
       kind,
       x,
@@ -1362,11 +1441,13 @@
       r: base.r,
       hp,
       maxHp: hp,
-      speed: base.speed * (0.94 + (id % 5) * 0.03),
-      contact: base.contact,
+      speed: base.speed * (0.94 + (id % 5) * 0.03) * speedMul,
+      speedMul,
+      contact: base.contact * contactMul,
       xp: base.xp,
       color: base.color,
       armor: base.armor || 0,
+      elite: null,
       grace: 0.35,
       flash: 0,
       age: 0,
@@ -1383,7 +1464,9 @@
       fuse: -1,
       slowT: 0,
       slowMul: 1
-    });
+    };
+    makeElite(enemy, threat);
+    game.enemies.push(enemy);
   }
 
   function spawnFromSchedule() {
@@ -1401,7 +1484,7 @@
       game.spawnIdx += 1;
       // Boss fights are clean: regular waves pause and events during the boss are skipped.
       if (game.boss) continue;
-      if (game.enemies.length < MAX_ENEMIES) spawnEnemy(s.kind, s.nx, s.ny);
+      if (game.enemies.length < enemyLimit()) spawnEnemy(s.kind, s.nx, s.ny);
     }
   }
 
@@ -1457,8 +1540,8 @@
           if (e.windT <= 0) {
             e.state = 'dash';
             e.dashT = 0.36;
-            e.vx = Math.cos(e.aimAngle) * 340 * slow;
-            e.vy = Math.sin(e.aimAngle) * 340 * slow;
+            e.vx = Math.cos(e.aimAngle) * 340 * (e.speedMul || 1) * slow;
+            e.vy = Math.sin(e.aimAngle) * 340 * (e.speedMul || 1) * slow;
           }
         } else if (e.state === 'dash') {
           e.x += e.vx * dt;
@@ -1495,14 +1578,15 @@
         if (inside && e.x > W - 30) e.strafeDir = -1;
 
         if (e.shootCd <= 0 && inside) {
+          const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
           fireEnemyBullet(
             e.x + (dx / dist) * (e.r + 3),
             e.y + (dy / dist) * (e.r + 3),
             Math.atan2(dy, dx),
             112,
-            8
+            enemyThreatDamage(8)
           );
-          e.shootCd = 2.35 + (e.id % 3) * 0.22;
+          e.shootCd = Math.max(1.15, (2.35 + (e.id % 3) * 0.22) * (1 - Math.min(0.28, threat * 0.014)));
         }
       } else if (e.kind === 'bomber') {
         if (e.fuse < 0) {
@@ -1550,7 +1634,7 @@
     });
     game.shake = Math.max(game.shake, 6);
     if (p && Math.hypot(p.x - e.x, p.y - e.y) < 95) {
-      damagePlayer(18);
+      damagePlayer(enemyThreatDamage(18));
     }
     sfx('bomb');
   }
@@ -1594,7 +1678,7 @@
               : e.kind === 'splitter' ? 0.035
                 : e.kind === 'spawnling' ? 0.008
                   : 0.022;
-      const chance = Math.min(0.6, base * (1 + (p ? (p.loot || 0) : 0)));
+      const chance = Math.min(0.6, base * (e.elite ? 1.6 : 1) * (1 + (p ? (p.loot || 0) : 0)));
       if (Math.random() < chance) spawnItem(e.x, e.y);
     }
     game.shake = Math.max(game.shake, e.kind === 'charger' || e.kind === 'tank' ? 2.4 : 1.2);
@@ -1603,7 +1687,7 @@
     if (e.kind === 'splitter') {
       const offsets = [[-14, -10], [14, 10]];
       for (const offset of offsets) {
-        if (game.enemies.length >= MAX_ENEMIES) break;
+        if (game.enemies.length >= enemyLimit()) break;
         spawnEnemy('spawnling', (e.x + offset[0]) / W, (e.y + offset[1]) / H);
       }
     }
@@ -1674,10 +1758,12 @@
     if (!game || game.boss || game.t < game.nextBossAt) return;
 
     const tier = game.bossKills || 0;
-    const maxHp = 1300 * (1 + tier * 0.55);
+    const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
+    const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
+    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.12) * (1 + late * 0.0012);
     const radius = 38 + Math.min(8, tier * 1.5);
-    const baseSpeed = 28 + Math.min(12, tier * 2);
-    const contact = 22 + Math.min(10, tier * 1.5);
+    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.25, threat * 0.012));
+    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.04 + late * 0.0007);
 
     for (const e of game.enemies) {
       if (!e.dead) {
@@ -1701,8 +1787,9 @@
       speed: baseSpeed,
       phase2: false,
       ringCd: 1.8,
-      ringCount: 14 + Math.min(6, tier * 2),
-      ringSpeed: 108 + Math.min(24, tier * 3),
+      ringCount: 14 + Math.min(6, tier * 2) + Math.min(10, Math.floor(threat / 2)),
+      ringSpeed: 108 + Math.min(24, tier * 3) + Math.min(40, threat * 2),
+      dashSpeed: 330 * (1 + Math.min(0.25, threat * 0.012)),
       chargeCd: 4.5,
       state: 'idle',
       windT: 0,
@@ -1737,6 +1824,7 @@
     const p = game.player;
     if (!b || !p || b.hp <= 0) return;
 
+    const threat = game.mode === 'endless' ? threatLevelAt(game.t) : 0;
     b.age += dt;
     b.flash = Math.max(0, b.flash - dt);
     b.slowT = Math.max(0, b.slowT - dt);
@@ -1776,8 +1864,8 @@
       if (b.windT <= 0) {
         b.state = 'dash';
         b.dashT = 0.42;
-        b.vx = Math.cos(b.aimAngle) * 330 * slow;
-        b.vy = Math.sin(b.aimAngle) * 330 * slow;
+        b.vx = Math.cos(b.aimAngle) * (b.dashSpeed || 330) * slow;
+        b.vy = Math.sin(b.aimAngle) * (b.dashSpeed || 330) * slow;
       }
     } else if (b.state === 'dash') {
       b.x += b.vx * dt;
@@ -1807,9 +1895,9 @@
         const offset = game.t * 0.9;
         for (let i = 0; i < count; i++) {
           const a = offset + (i * Math.PI * 2) / count;
-          fireEnemyBullet(b.x + Math.cos(a) * (b.r + 4), b.y + Math.sin(a) * (b.r + 4), a, speed, 8);
+          fireEnemyBullet(b.x + Math.cos(a) * (b.r + 4), b.y + Math.sin(a) * (b.r + 4), a, speed, enemyThreatDamage(8));
         }
-        b.ringCd = b.phase2 ? 2.3 : 2.9;
+        b.ringCd = (b.phase2 ? 2.3 : 2.9) * (1 - Math.min(0.25, threat * 0.012));
       }
     }
 
@@ -3029,6 +3117,22 @@
         ctx.restore();
       }
 
+      if (e.elite) {
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = e.elite === 'swift'
+          ? COLORS.yellow
+          : e.elite === 'armored'
+            ? '#9fb4ff'
+            : COLORS.orange;
+        ctx.lineWidth = 2;
+        ctx.setLineDash(e.elite === 'armored' ? [4, 3] : []);
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.restore();
     }
   }
@@ -3572,6 +3676,9 @@
       rollUpgradeOptions,
       levelCap,
       xpToNext,
+      threatLevelAt,
+      enemyLimit,
+      enemyThreatDamage,
       spawnItem,
       applyItem,
       openLeaderboard,
