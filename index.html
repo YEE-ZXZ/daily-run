@@ -38,23 +38,25 @@
       <div class="home-top">
         <div class="eyebrow">DAILY RUN</div>
         <h1>每日一局</h1>
-        <p class="subtitle">3 分钟 · 单指生存 Roguelike</p>
+        <p class="subtitle">单指生存 Roguelike · 每日挑战 / 无尽模式</p>
         <div id="dateLabel" class="date-chip">—</div>
       </div>
 
       <div class="stats-grid">
         <div class="stat"><span>今日最佳</span><strong id="homeToday">0</strong></div>
         <div class="stat"><span>历史最高</span><strong id="homeBest">0</strong></div>
+        <div class="stat"><span>无尽最高</span><strong id="homeEndless">0</strong></div>
         <div class="stat"><span>连续打卡</span><strong id="homeStreak">0</strong><small>天</small></div>
       </div>
 
       <div class="home-bottom">
         <button id="startBtn" class="btn primary" type="button">开始今日挑战</button>
+        <button id="endlessBtn" class="btn secondary" type="button">无尽模式</button>
         <div class="home-links">
           <button id="helpBtn" class="btn ghost" type="button">怎么玩</button>
           <span id="seedLabel" class="seed">题面 —</span>
         </div>
-        <div class="home-note">每天 0 点刷新 · 同一天所有人同一题面</div>
+        <div class="home-note">每日挑战 0 点刷新 · 无尽模式随时冲分</div>
       </div>
     </section>
 
@@ -87,8 +89,9 @@
           <li><b>移动</b>：单指按住屏幕任意处拖动；电脑可用 WASD / 方向键。</li>
           <li><b>攻击</b>：自动瞄准并射击最近的敌人，不需要按开火键。</li>
           <li><b>升级</b>：击杀掉经验，升级后从两项强化中选一项。</li>
-          <li><b>目标</b>：撑过三波敌人，在 3 分钟内击败 Boss。</li>
-          <li><b>每日</b>：同一天所有人同一套题面，结算可复制战绩。</li>
+          <li><b>每日</b>：撑过三波，在 3 分钟内击败 Boss；每天同一套题面。</li>
+          <li><b>无尽</b>：没有时间上限，Boss 会周期性登场并越来越强，活多久、打多高都算分。</li>
+          <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲，以及多阶段 Boss。</li>
         </ul>
         <button id="closeHelpBtn" class="btn primary" type="button">知道了</button>
       </div>
@@ -105,7 +108,7 @@
           <div><span>击杀</span><strong id="resultKills">0</strong></div>
           <div><span>等级</span><strong id="resultLevel">1</strong></div>
         </div>
-        <div class="result-best">今日最佳 <b id="resultTodayBest">0</b> · 历史最高 <b id="resultAllBest">0</b></div>
+        <div class="result-best" id="resultBest"></div>
         <div class="result-actions">
           <button id="againBtn" class="btn primary" type="button">再来一局</button>
           <button id="shareBtn" class="btn secondary" type="button">复制战绩</button>
