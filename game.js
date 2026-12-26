@@ -5,10 +5,14 @@
   const STEP = 1 / 60;
   const RUN_TIME = 180;
   const BOSS_AT = 120;
+  const BOSS_RESPAWN_TIME = 80;
   const MAX_ENEMIES = 70;
-  const MAX_LEVEL = 16;
+  const MAX_LEVEL = 20;
   const STORE_KEY = 'daily-run-v1';
-  const XP_TO_NEXT = [0, 6, 10, 14, 18, 23, 28, 34, 40, 47, 55, 64, 74, 85, 97, 110, 124];
+  const JOY_RADIUS = 44;
+  const PLAYER_BASE_SPEED = 270;
+  const ENDLESS_CHUNK = 600;
+  const XP_TO_NEXT = [0, 6, 10, 14, 18, 23, 28, 34, 40, 47, 55, 64, 74, 85, 97, 110, 124, 139, 155, 172];
 
   const COLORS = {
     cyan: '#42f5ff',
@@ -17,6 +21,7 @@
     green: '#62ff9b',
     violet: '#b388ff',
     red: '#ff5d7a',
+    orange: '#ff8a5c',
     white: '#eaf6ff'
   };
 
@@ -30,7 +35,13 @@
     { id: 'speed', name: '疾行', icon: '➜', color: '#5cffc4', max: 3, desc: '移动速度 +10%' },
     { id: 'magnet', name: '磁吸', icon: '◎', color: '#42f5ff', max: 3, desc: '经验拾取范围 +35%' },
     { id: 'regen', name: '再生', icon: '✚', color: '#63ff8b', max: 3, desc: '每秒回复 0.6 生命' },
-    { id: 'nova', name: '新星', icon: '✺', color: '#ffd166', max: 2, desc: '周期释放范围冲击波' }
+    { id: 'nova', name: '新星', icon: '✺', color: '#ffd166', max: 2, desc: '周期释放范围冲击波' },
+    { id: 'frost', name: '冰霜弹', icon: '❄', color: '#7be4ff', max: 3, desc: '命中减速 2 秒' },
+    { id: 'lifesteal', name: '吸血', icon: '♥', color: '#ff6b9d', max: 3, desc: '击杀回复 1 生命' },
+    { id: 'bounce', name: '回弹', icon: '↺', color: '#5cffc4', max: 2, desc: '子弹碰壁反弹 1 次' },
+    { id: 'homing', name: '追踪', icon: '◉', color: '#b388ff', max: 2, desc: '子弹自动追踪最近敌人' },
+    { id: 'shield', name: '护盾', icon: '◈', color: '#42f5ff', max: 2, desc: '每 14 秒获得 1 层护盾' },
+    { id: 'explode', name: '爆裂', icon: '✸', color: '#ff8a5c', max: 3, desc: '击杀时引发小范围爆炸' }
   ];
 
   const FALLBACKS = [
@@ -44,7 +55,11 @@
   const ENEMY_TYPES = {
     chaser: { r: 11, hp: 18, speed: 72, contact: 10, xp: 1, color: '#ff3d8b' },
     charger: { r: 13, hp: 42, speed: 48, contact: 16, xp: 2, color: '#ffd166' },
-    shooter: { r: 12, hp: 30, speed: 44, contact: 10, xp: 2, color: '#ff9d4d' }
+    shooter: { r: 12, hp: 30, speed: 44, contact: 10, xp: 2, color: '#ff9d4d' },
+    spawnling: { r: 7, hp: 10, speed: 96, contact: 6, xp: 1, color: '#b6ffda' },
+    splitter: { r: 14, hp: 38, speed: 54, contact: 12, xp: 2, color: '#5cffc4' },
+    bomber: { r: 13, hp: 30, speed: 86, contact: 10, xp: 2, color: '#ff7a45' },
+    tank: { r: 18, hp: 120, speed: 38, contact: 18, xp: 5, color: '#a78bfa', armor: 0.25 }
   };
 
   const $ = (id) => document.getElementById(id);
@@ -70,8 +85,10 @@
     dateLabel: $('dateLabel'),
     homeToday: $('homeToday'),
     homeBest: $('homeBest'),
+    homeEndless: $('homeEndless'),
     homeStreak: $('homeStreak'),
     startBtn: $('startBtn'),
+    endlessBtn: $('endlessBtn'),
     helpBtn: $('helpBtn'),
     seedLabel: $('seedLabel'),
     upgrade: $('upgrade'),
@@ -92,8 +109,7 @@
     resultTime: $('resultTime'),
     resultKills: $('resultKills'),
     resultLevel: $('resultLevel'),
-    resultTodayBest: $('resultTodayBest'),
-    resultAllBest: $('resultAllBest'),
+    resultBest: $('resultBest'),
     againBtn: $('againBtn'),
     shareBtn: $('shareBtn'),
     homeResultBtn: $('homeResultBtn'),
@@ -190,6 +206,8 @@
       lastPlayed: '',
       streak: 0,
       runs: 0,
+      endlessBest: 0,
+      endlessRuns: 0,
       settings: { muted: false }
     };
     try {
@@ -304,6 +322,12 @@
       case 'charge':
         tone(155, 0.32, 'sawtooth', 0.038, 55);
         break;
+      case 'shield':
+        tone(980, 0.14, 'triangle', 0.04, 1620);
+        break;
+      case 'bomb':
+        tone(76, 0.3, 'sawtooth', 0.06, 34);
+        break;
       case 'nova':
         tone(68, 0.38, 'sine', 0.07, 155);
         tone(1040, 0.08, 'triangle', 0.028, 520, 0.03);
@@ -352,9 +376,12 @@
     return {
       state: 'home',
       runId: 0,
+      mode: 'daily',
       runDateKey: dateKey(),
+      seedKey: dateKey(),
       spawns: [],
       spawnIdx: 0,
+      scheduleUntil: 120,
       t: 0,
       kills: 0,
       level: 1,
@@ -365,7 +392,8 @@
       player: null,
       enemies: [],
       boss: null,
-      bossSpawned: false,
+      nextBossAt: BOSS_AT,
+      bossKills: 0,
       bullets: [],
       enemyBullets: [],
       gems: [],
@@ -393,7 +421,7 @@
       r: 11,
       hp: 100,
       maxHp: 100,
-      speed: 210,
+      speed: PLAYER_BASE_SPEED,
       damage: 14,
       fireInterval: 0.42,
       fireCd: 0,
@@ -404,6 +432,15 @@
       regen: 0,
       nova: 0,
       novaCd: 0,
+      frost: 0,
+      lifesteal: 0,
+      bounce: 0,
+      homing: 0,
+      shield: 0,
+      shieldMax: 0,
+      shieldCd: 0,
+      shieldRecharge: 14,
+      explode: 0,
       invuln: 0,
       trail: [],
       dead: false
@@ -415,13 +452,40 @@
     return game.kills * 10 + Math.floor(game.t) * 5 + game.level * 100 + game.bonus + (bossBonus || 0);
   }
 
+  function randomEdge(rng) {
+    const side = Math.floor(rng() * 4);
+    if (side === 0) return { nx: -0.045, ny: 0.08 + rng() * 0.88 };
+    if (side === 1) return { nx: 1.045, ny: 0.08 + rng() * 0.88 };
+    if (side === 2) return { nx: 0.06 + rng() * 0.88, ny: -0.045 };
+    return { nx: 0.06 + rng() * 0.88, ny: 1.045 };
+  }
+
   function buildSchedule(seed) {
     const rng = mulberry32(hashStr(`${seed}|schedule-v1`));
     const list = [];
     const waves = [
       { from: 1.6, to: 40, interval: 1.35, types: ['chaser'], burst: 0 },
-      { from: 40, to: 80, interval: 1.05, types: ['chaser', 'chaser', 'charger'], burst: 0.06 },
-      { from: 80, to: 120, interval: 0.92, types: ['chaser', 'chaser', 'shooter', 'charger'], burst: 0.16 }
+      {
+        from: 40,
+        to: 80,
+        interval: 1.05,
+        types: ['chaser', 'chaser', 'chaser', 'charger', 'charger', 'splitter'],
+        burst: 0.06
+      },
+      {
+        from: 80,
+        to: 120,
+        interval: 0.92,
+        types: [
+          'chaser', 'chaser', 'chaser',
+          'shooter', 'shooter',
+          'charger', 'charger',
+          'splitter', 'splitter',
+          'bomber', 'bomber',
+          'tank'
+        ],
+        burst: 0.16
+      }
     ];
 
     for (const wave of waves) {
@@ -430,23 +494,8 @@
         const kind = wave.types[Math.floor(rng() * wave.types.length)];
         const count = rng() < wave.burst ? 2 : 1;
         for (let i = 0; i < count; i++) {
-          const side = Math.floor(rng() * 4);
-          let nx;
-          let ny;
-          if (side === 0) {
-            nx = -0.045;
-            ny = 0.08 + rng() * 0.88;
-          } else if (side === 1) {
-            nx = 1.045;
-            ny = 0.08 + rng() * 0.88;
-          } else if (side === 2) {
-            nx = 0.06 + rng() * 0.88;
-            ny = -0.045;
-          } else {
-            nx = 0.06 + rng() * 0.88;
-            ny = 1.045;
-          }
-          list.push({ t, kind, nx, ny });
+          const pos = randomEdge(rng);
+          list.push({ t, kind, nx: pos.nx, ny: pos.ny });
         }
         t += wave.interval * (0.86 + rng() * 0.28);
       }
@@ -456,8 +505,62 @@
     return list;
   }
 
+  function weightedKind(rng, entries) {
+    let total = 0;
+    for (const entry of entries) total += entry[1];
+    let roll = rng() * total;
+    for (const entry of entries) {
+      roll -= entry[1];
+      if (roll <= 0) return entry[0];
+    }
+    return entries[entries.length - 1][0];
+  }
+
+  function endlessKind(t, rng) {
+    if (t < 40) return 'chaser';
+    if (t < 80) return rng() < 0.75 ? 'chaser' : 'charger';
+    if (t < 120) {
+      return weightedKind(rng, [['chaser', 55], ['charger', 25], ['shooter', 20]]);
+    }
+    if (t < 200) {
+      return weightedKind(rng, [
+        ['chaser', 36],
+        ['charger', 20],
+        ['shooter', 20],
+        ['splitter', 14],
+        ['bomber', 10]
+      ]);
+    }
+    return weightedKind(rng, [
+      ['chaser', 30],
+      ['charger', 18],
+      ['shooter', 18],
+      ['splitter', 14],
+      ['bomber', 12],
+      ['tank', 8]
+    ]);
+  }
+
+  function buildEndlessSchedule(seed, from, to) {
+    const rng = mulberry32(hashStr(`${seed}|endless|${from}`));
+    const list = [];
+    let t = Math.max(from, 1.2);
+    while (t < to) {
+      const kind = endlessKind(t, rng);
+      const burst = rng() < 0.04 + Math.min(0.22, t / 1800);
+      const count = burst ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const pos = randomEdge(rng);
+        list.push({ t, kind, nx: pos.nx, ny: pos.ny });
+      }
+      t += Math.max(0.55, 1.25 - t * 0.0011) * (0.86 + rng() * 0.28);
+    }
+    list.sort((a, b) => a.t - b.t);
+    return list;
+  }
+
   function rollUpgradeOptions(level) {
-    const rng = mulberry32(hashStr(`${game.runDateKey}|upgrade|${level}`));
+    const rng = mulberry32(hashStr(`${game.seedKey}|upgrade|${level}`));
     const pool = UPGRADES.filter((u) => (game.upgrades[u.id] || 0) < u.max);
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -510,6 +613,27 @@
         if (p.nova === 1) p.novaCd = 6;
         else p.novaCd = Math.min(p.novaCd || 6, 4);
         break;
+      case 'frost':
+        p.frost += 1;
+        break;
+      case 'lifesteal':
+        p.lifesteal += 1;
+        break;
+      case 'bounce':
+        p.bounce += 1;
+        break;
+      case 'homing':
+        p.homing += 1;
+        break;
+      case 'shield':
+        p.shieldMax += 1;
+        p.shield = Math.min(p.shieldMax, p.shield + 1);
+        p.shieldRecharge = Math.max(9, 14 - (p.shieldMax - 1) * 3);
+        p.shieldCd = p.shieldRecharge;
+        break;
+      case 'explode':
+        p.explode += 1;
+        break;
       case 'heal':
         p.hp = Math.min(p.maxHp, p.hp + 40);
         break;
@@ -542,7 +666,10 @@
     if (game.boss) {
       el.bossBar.classList.remove('hidden');
       el.bossFill.style.width = `${clamp((game.boss.hp / game.boss.maxHp) * 100, 0, 100)}%`;
-      el.bossPhase.textContent = game.boss.phase2 ? 'PHASE 2' : 'PHASE 1';
+      const phase = game.boss.phase2 ? 'PHASE 2' : 'PHASE 1';
+      el.bossPhase.textContent = game.mode === 'endless'
+        ? `#${(game.boss.tier || 0) + 1} · ${phase}`
+        : phase;
     } else {
       el.bossBar.classList.add('hidden');
     }
@@ -550,13 +677,23 @@
 
   // ---------- run lifecycle ----------
 
-  function startRun() {
+  function startRun(mode) {
     ensureAudio();
+    const runMode = mode === 'endless' ? 'endless' : 'daily';
     game = createGameState();
+    game.mode = runMode;
     game.runId = ++runSerial;
     game.state = 'playing';
     game.runDateKey = dateKey();
-    game.spawns = buildSchedule(game.runDateKey);
+    game.seedKey = runMode === 'daily'
+      ? game.runDateKey
+      : `endless-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    game.spawns = runMode === 'daily'
+      ? buildSchedule(game.runDateKey)
+      : buildEndlessSchedule(game.seedKey, 0, ENDLESS_CHUNK);
+    game.scheduleUntil = runMode === 'daily' ? 120 : ENDLESS_CHUNK;
+    game.nextBossAt = BOSS_AT;
+    game.bossKills = 0;
     game.player = newPlayer();
     game.t = 0;
     game.kills = 0;
@@ -605,6 +742,7 @@
     const todayBest = save.todayDate === today ? save.todayBest : 0;
     el.homeToday.textContent = fmtNum(todayBest);
     el.homeBest.textContent = fmtNum(save.best || 0);
+    el.homeEndless.textContent = fmtNum(save.endlessBest || 0);
     el.homeStreak.textContent = String(effectiveStreak(today));
     el.startBtn.textContent = todayBest > 0 ? '再挑战一次' : '开始今日挑战';
   }
@@ -804,14 +942,15 @@
     let dx = pos.x - j.ox;
     let dy = pos.y - j.oy;
     const d = Math.hypot(dx, dy);
-    const radius = 54;
+    const radius = JOY_RADIUS;
     if (d > radius) {
       dx = (dx / d) * radius;
       dy = (dy / d) * radius;
     }
     j.dx = dx;
     j.dy = dy;
-    j.mag = Math.min(1, d / radius);
+    // A sqrt response curve gives small drags more immediate speed.
+    j.mag = Math.min(1, Math.sqrt(d / radius));
     if (d > 0.001) {
       const base = d > radius ? radius : d;
       j.nx = dx / base;
@@ -879,6 +1018,8 @@
         dmg: p.damage,
         crit,
         pierce: p.pierce,
+        bounces: p.bounce,
+        homing: p.homing,
         life: 1.2,
         hit: new Set(),
         dead: false
@@ -951,6 +1092,25 @@
       p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
     }
 
+    if (p.shieldMax > 0 && p.shield < p.shieldMax) {
+      p.shieldCd -= dt;
+      if (p.shieldCd <= 0) {
+        p.shield += 1;
+        p.shieldCd = p.shieldRecharge;
+        game.shockwaves.push({
+          x: p.x,
+          y: p.y,
+          r: 10,
+          maxR: 70,
+          life: 0.35,
+          maxLife: 0.35,
+          color: COLORS.cyan,
+          width: 3
+        });
+        sfx('pick');
+      }
+    }
+
     let ix = 0;
     let iy = 0;
     const j = game.joystick;
@@ -1002,6 +1162,27 @@
     const p = game.player;
     if (!p || p.dead || game.state !== 'playing' || p.invuln > 0) return;
 
+    if (p.shield > 0) {
+      p.shield -= 1;
+      p.shieldCd = p.shieldRecharge;
+      p.invuln = Math.max(p.invuln, 0.35);
+      game.flash = Math.max(game.flash, 0.12);
+      game.shake = Math.max(game.shake, 5);
+      spawnBurst(p.x, p.y, COLORS.cyan, 10);
+      game.shockwaves.push({
+        x: p.x,
+        y: p.y,
+        r: 10,
+        maxR: 60,
+        life: 0.35,
+        maxLife: 0.35,
+        color: COLORS.cyan,
+        width: 3
+      });
+      sfx('shield');
+      return;
+    }
+
     p.hp -= amount;
     p.invuln = 0.78;
     game.flash = Math.max(game.flash, 0.26);
@@ -1024,7 +1205,7 @@
   function spawnEnemy(kind, nx, ny) {
     const base = ENEMY_TYPES[kind];
     if (!base) return;
-    const hpMul = 1 + (0.85 * Math.min(game.t, 120)) / 120;
+    const hpMul = 1 + (0.85 * Math.min(game.t, 300)) / 120;
     const id = ++game.enemyIdCounter;
     const x = nx * W;
     const y = ny * H;
@@ -1042,6 +1223,7 @@
       contact: base.contact,
       xp: base.xp,
       color: base.color,
+      armor: base.armor || 0,
       grace: 0.35,
       flash: 0,
       age: 0,
@@ -1054,15 +1236,28 @@
       vx: 0,
       vy: 0,
       shootCd: 1.4 + (id % 5) * 0.18,
-      strafeDir: id % 2 === 0 ? 1 : -1
+      strafeDir: id % 2 === 0 ? 1 : -1,
+      fuse: -1,
+      slowT: 0,
+      slowMul: 1
     });
   }
 
   function spawnFromSchedule() {
-    if (!game || game.bossSpawned) return;
+    if (!game) return;
+
+    if (game.mode === 'endless' && game.t > game.scheduleUntil - 60) {
+      const nextUntil = game.scheduleUntil + ENDLESS_CHUNK;
+      const nextEvents = buildEndlessSchedule(game.seedKey, game.scheduleUntil, nextUntil);
+      for (const event of nextEvents) game.spawns.push(event);
+      game.scheduleUntil = nextUntil;
+    }
+
     while (game.spawnIdx < game.spawns.length && game.spawns[game.spawnIdx].t <= game.t) {
       const s = game.spawns[game.spawnIdx];
       game.spawnIdx += 1;
+      // Boss fights are clean: regular waves pause and events during the boss are skipped.
+      if (game.boss) continue;
       if (game.enemies.length < MAX_ENEMIES) spawnEnemy(s.kind, s.nx, s.ny);
     }
   }
@@ -1089,21 +1284,23 @@
       if (e.dead) continue;
       e.grace = Math.max(0, e.grace - dt);
       e.flash = Math.max(0, e.flash - dt);
+      e.slowT = Math.max(0, e.slowT - dt);
       e.age += dt;
+      const slow = e.slowT > 0 ? e.slowMul : 1;
 
       const dx = p.x - e.x;
       const dy = p.y - e.y;
       const dist = Math.hypot(dx, dy) || 1;
 
-      if (e.kind === 'chaser') {
-        e.x += (dx / dist) * e.speed * dt;
-        e.y += (dy / dist) * e.speed * dt;
+      if (e.kind === 'chaser' || e.kind === 'spawnling' || e.kind === 'splitter' || e.kind === 'tank') {
+        e.x += (dx / dist) * e.speed * slow * dt;
+        e.y += (dy / dist) * e.speed * slow * dt;
       } else if (e.kind === 'charger') {
         if (e.state === 'idle') {
           e.chargeCd -= dt;
           if (dist > 70) {
-            e.x += (dx / dist) * e.speed * dt;
-            e.y += (dy / dist) * e.speed * dt;
+            e.x += (dx / dist) * e.speed * slow * dt;
+            e.y += (dy / dist) * e.speed * slow * dt;
           }
           if (e.chargeCd <= 0 && dist < 290 && dist > 40) {
             e.state = 'wind';
@@ -1117,8 +1314,8 @@
           if (e.windT <= 0) {
             e.state = 'dash';
             e.dashT = 0.36;
-            e.vx = Math.cos(e.aimAngle) * 340;
-            e.vy = Math.sin(e.aimAngle) * 340;
+            e.vx = Math.cos(e.aimAngle) * 340 * slow;
+            e.vy = Math.sin(e.aimAngle) * 340 * slow;
           }
         } else if (e.state === 'dash') {
           e.x += e.vx * dt;
@@ -1136,19 +1333,19 @@
         const inside = e.x >= 0 && e.x <= W && e.y >= 0 && e.y <= H;
 
         if (!inside) {
-          e.x += (dx / dist) * e.speed * dt;
-          e.y += (dy / dist) * e.speed * dt;
+          e.x += (dx / dist) * e.speed * slow * dt;
+          e.y += (dy / dist) * e.speed * slow * dt;
         } else if (dist > 270) {
-          e.x += (dx / dist) * e.speed * dt;
-          e.y += (dy / dist) * e.speed * dt;
+          e.x += (dx / dist) * e.speed * slow * dt;
+          e.y += (dy / dist) * e.speed * slow * dt;
         } else if (dist < 150) {
-          e.x -= (dx / dist) * e.speed * 1.15 * dt;
-          e.y -= (dy / dist) * e.speed * 1.15 * dt;
+          e.x -= (dx / dist) * e.speed * 1.15 * slow * dt;
+          e.y -= (dy / dist) * e.speed * 1.15 * slow * dt;
         } else {
           const sx = -dy / dist;
           const sy = dx / dist;
-          e.x += sx * 42 * e.strafeDir * dt;
-          e.y += sy * 42 * e.strafeDir * dt;
+          e.x += sx * 42 * e.strafeDir * slow * dt;
+          e.y += sy * 42 * e.strafeDir * slow * dt;
         }
 
         if (inside && e.x < 30) e.strafeDir = 1;
@@ -1164,6 +1361,22 @@
           );
           e.shootCd = 2.35 + (e.id % 3) * 0.22;
         }
+      } else if (e.kind === 'bomber') {
+        if (e.fuse < 0) {
+          e.x += (dx / dist) * e.speed * slow * dt;
+          e.y += (dy / dist) * e.speed * slow * dt;
+          if (dist < 135) {
+            e.fuse = 0.75;
+            sfx('charge');
+          }
+        } else {
+          e.fuse -= dt;
+          if (e.fuse <= 0) {
+            detonateBomber(e);
+            if (game.state !== 'playing') return;
+            continue;
+          }
+        }
       }
 
       if (!e.dead && e.grace <= 0) {
@@ -1177,29 +1390,102 @@
     }
   }
 
-  function damageEnemy(e, dmg, crit) {
+  function detonateBomber(e) {
     if (!e || e.dead) return;
+    e.dead = true;
+    const p = game.player;
+    spawnBurst(e.x, e.y, e.color, 24);
+    game.shockwaves.push({
+      x: e.x,
+      y: e.y,
+      r: 10,
+      maxR: 100,
+      life: 0.4,
+      maxLife: 0.4,
+      color: COLORS.orange,
+      width: 4
+    });
+    game.shake = Math.max(game.shake, 6);
+    if (p && Math.hypot(p.x - e.x, p.y - e.y) < 95) {
+      damagePlayer(18);
+    }
+    sfx('bomb');
+  }
+
+  function damageEnemy(e, dmg, crit, source) {
+    if (!e || e.dead) return;
+    if (e.armor) dmg *= 1 - e.armor;
     e.hp -= dmg;
     e.flash = 0.08;
+
+    const p = game.player;
+    if (p && p.frost > 0) {
+      e.slowT = 2;
+      e.slowMul = Math.min(e.slowMul || 1, 1 - 0.16 * Math.min(3, p.frost));
+    }
+
     addDamageText(
       e.x + (Math.random() - 0.5) * 10,
       e.y - e.r - 6,
       `${Math.round(dmg)}${crit ? '!' : ''}`,
       crit ? 'crit' : 'normal'
     );
-    if (e.hp <= 0) killEnemy(e);
+    if (e.hp <= 0) killEnemy(e, source);
     sfx('hit');
   }
 
-  function killEnemy(e) {
+  function killEnemy(e, source) {
     if (!e || e.dead) return;
     e.dead = true;
     game.kills += 1;
-    const count = e.kind === 'charger' ? 12 : e.kind === 'shooter' ? 10 : 8;
+    const p = game.player;
+
+    const count = e.kind === 'tank' ? 16 : e.kind === 'charger' ? 12 : e.kind === 'splitter' ? 12 : e.kind === 'shooter' ? 10 : e.kind === 'spawnling' ? 5 : 8;
     spawnBurst(e.x, e.y, e.color, count);
     spawnGem(e.x, e.y, e.xp);
-    game.shake = Math.max(game.shake, e.kind === 'charger' ? 2.4 : 1.2);
+    game.shake = Math.max(game.shake, e.kind === 'charger' || e.kind === 'tank' ? 2.4 : 1.2);
     sfx('kill');
+
+    if (e.kind === 'splitter') {
+      const offsets = [[-14, -10], [14, 10]];
+      for (const offset of offsets) {
+        if (game.enemies.length >= MAX_ENEMIES) break;
+        spawnEnemy('spawnling', (e.x + offset[0]) / W, (e.y + offset[1]) / H);
+      }
+    }
+
+    if (p && p.lifesteal > 0 && p.hp > 0 && p.hp < p.maxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + p.lifesteal);
+    }
+
+    if (p && p.explode > 0 && source !== 'explosion') {
+      const radius = 60 + p.explode * 15;
+      const dmg = 18 + p.explode * 10;
+      const victims = game.enemies.filter((other) => (
+        other !== e &&
+        !other.dead &&
+        Math.hypot(other.x - e.x, other.y - e.y) < radius + other.r
+      ));
+      for (const other of victims) {
+        damageEnemy(other, dmg, false, 'explosion');
+      }
+      const boss = game.boss;
+      if (boss && boss.hp > 0 && Math.hypot(boss.x - e.x, boss.y - e.y) < radius + boss.r) {
+        damageBoss(dmg, false);
+      }
+      game.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        r: 10,
+        maxR: radius,
+        life: 0.35,
+        maxLife: 0.35,
+        color: COLORS.orange,
+        width: 3
+      });
+      game.shake = Math.max(game.shake, 2.5);
+      sfx('bomb');
+    }
   }
 
   function damageBoss(dmg, crit) {
@@ -1208,6 +1494,13 @@
     b.hp -= dmg;
     if (b.hp < 0) b.hp = 0;
     b.flash = 0.08;
+
+    const p = game.player;
+    if (p && p.frost > 0) {
+      b.slowT = 2;
+      b.slowMul = Math.min(b.slowMul || 1, 1 - 0.1 * Math.min(3, p.frost));
+    }
+
     addDamageText(
       b.x + (Math.random() - 0.5) * 16,
       b.y - b.r - 6,
@@ -1218,14 +1511,19 @@
   }
 
   function updateBossSpawn() {
-    if (game.bossSpawned) return;
-    if (game.t < BOSS_AT) return;
+    if (!game || game.boss) return;
+    if (game.t < game.nextBossAt) return;
     spawnBoss();
   }
 
   function spawnBoss() {
-    if (!game || game.bossSpawned) return;
-    game.bossSpawned = true;
+    if (!game || game.boss || game.t < game.nextBossAt) return;
+
+    const tier = game.bossKills || 0;
+    const maxHp = 1300 * (1 + tier * 0.55);
+    const radius = 38 + Math.min(8, tier * 1.5);
+    const baseSpeed = 28 + Math.min(12, tier * 2);
+    const contact = 22 + Math.min(10, tier * 1.5);
 
     for (const e of game.enemies) {
       if (!e.dead) {
@@ -1236,16 +1534,21 @@
     }
     game.enemies = [];
     game.enemyBullets = [];
+    game.nextBossAt = Infinity;
 
     game.boss = {
       x: W / 2,
       y: Math.max(150, Math.min(H * 0.26, 240)),
-      r: 38,
-      hp: 1300,
-      maxHp: 1300,
-      speed: 28,
+      r: radius,
+      hp: maxHp,
+      maxHp,
+      tier,
+      baseSpeed,
+      speed: baseSpeed,
       phase2: false,
       ringCd: 1.8,
+      ringCount: 14 + Math.min(6, tier * 2),
+      ringSpeed: 108 + Math.min(24, tier * 3),
       chargeCd: 4.5,
       state: 'idle',
       windT: 0,
@@ -1255,7 +1558,9 @@
       aimAngle: 0,
       flash: 0,
       age: 0,
-      contact: 22
+      contact,
+      slowT: 0,
+      slowMul: 1
     };
 
     game.shockwaves.push({
@@ -1265,7 +1570,7 @@
       maxR: Math.max(W, H) * 0.95,
       life: 0.7,
       maxLife: 0.7,
-      color: COLORS.pink,
+      color: game.mode === 'endless' ? COLORS.orange : COLORS.pink,
       width: 6
     });
     game.shake = Math.max(game.shake, 12);
@@ -1280,10 +1585,12 @@
 
     b.age += dt;
     b.flash = Math.max(0, b.flash - dt);
+    b.slowT = Math.max(0, b.slowT - dt);
+    const slow = b.slowT > 0 ? b.slowMul : 1;
 
     if (!b.phase2 && b.hp <= b.maxHp * 0.5) {
       b.phase2 = true;
-      b.speed = 38;
+      b.speed = b.baseSpeed * 1.35;
       game.shockwaves.push({
         x: b.x,
         y: b.y,
@@ -1304,7 +1611,7 @@
     const dist = Math.hypot(dx, dy) || 1;
 
     if (b.state === 'idle' || b.state === 'wind') {
-      const sp = b.state === 'wind' ? b.speed * 0.2 : b.speed;
+      const sp = (b.state === 'wind' ? b.speed * 0.2 : b.speed) * slow;
       b.x += (dx / dist) * sp * dt;
       b.y += (dy / dist) * sp * dt;
     }
@@ -1315,8 +1622,8 @@
       if (b.windT <= 0) {
         b.state = 'dash';
         b.dashT = 0.42;
-        b.vx = Math.cos(b.aimAngle) * 330;
-        b.vy = Math.sin(b.aimAngle) * 330;
+        b.vx = Math.cos(b.aimAngle) * 330 * slow;
+        b.vy = Math.sin(b.aimAngle) * 330 * slow;
       }
     } else if (b.state === 'dash') {
       b.x += b.vx * dt;
@@ -1341,8 +1648,8 @@
     if (b.state !== 'wind' && b.state !== 'dash') {
       b.ringCd -= dt;
       if (b.ringCd <= 0) {
-        const count = b.phase2 ? 18 : 14;
-        const speed = b.phase2 ? 125 : 108;
+        const count = b.ringCount + (b.phase2 ? 4 : 0);
+        const speed = b.ringSpeed + (b.phase2 ? 17 : 0);
         const offset = game.t * 0.9;
         for (let i = 0; i < count; i++) {
           const a = offset + (i * Math.PI * 2) / count;
@@ -1360,15 +1667,75 @@
     }
   }
 
+  function steerBullet(b, level, dt) {
+    let target = null;
+    let best = 600 * 600;
+
+    for (const e of game.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - b.x;
+      const dy = e.y - b.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        target = e;
+      }
+    }
+
+    const boss = game.boss;
+    if (boss && boss.hp > 0) {
+      const dx = boss.x - b.x;
+      const dy = boss.y - b.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        target = boss;
+      }
+    }
+
+    if (!target) return;
+    const desired = Math.atan2(target.y - b.y, target.x - b.x);
+    const current = Math.atan2(b.vy, b.vx);
+    let diff = desired - current;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const maxTurn = 3.0 * level * dt;
+    const angle = current + clamp(diff, -maxTurn, maxTurn);
+    const speed = Math.hypot(b.vx, b.vy);
+    b.vx = Math.cos(angle) * speed;
+    b.vy = Math.sin(angle) * speed;
+  }
+
   function updateBullets(dt) {
     for (const b of game.bullets) {
       if (b.dead) continue;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
-      if (b.life <= 0 || b.x < -40 || b.x > W + 40 || b.y < -40 || b.y > H + 40) {
+
+      if (b.life <= 0) {
         b.dead = true;
         continue;
+      }
+      if (b.x < 0 || b.x > W || b.y < 0 || b.y > H) {
+        if (b.bounces > 0) {
+          if (b.x < 0 || b.x > W) {
+            b.vx *= -1;
+            b.x = clamp(b.x, 0, W);
+          }
+          if (b.y < 0 || b.y > H) {
+            b.vy *= -1;
+            b.y = clamp(b.y, 0, H);
+          }
+          b.bounces -= 1;
+        } else {
+          b.dead = true;
+          continue;
+        }
+      }
+
+      if (b.homing > 0) {
+        steerBullet(b, b.homing, dt);
       }
 
       for (const e of game.enemies) {
@@ -1526,7 +1893,9 @@
   function killBoss() {
     const b = game.boss;
     if (!b) return;
+    const tier = b.tier || 0;
     game.boss = null;
+    game.bossKills = (game.bossKills || 0) + 1;
     game.enemyBullets = [];
     spawnBurst(b.x, b.y, COLORS.pink, 36);
     spawnBurst(b.x, b.y, COLORS.yellow, 22);
@@ -1543,6 +1912,16 @@
     game.shake = Math.max(game.shake, 18);
     game.flash = Math.max(game.flash, 0.35);
     sfx('bossDie');
+
+    if (game.mode === 'endless') {
+      game.bonus += 1000 + tier * 500;
+      game.nextBossAt = game.t + BOSS_RESPAWN_TIME;
+      spawnGem(b.x, b.y, 20 + tier * 5);
+      const p = game.player;
+      if (p && !p.dead) p.hp = Math.min(p.maxHp, p.hp + 10);
+      return;
+    }
+
     endRun('win');
   }
 
@@ -1617,7 +1996,7 @@
     updateGems(dt);
     cleanupDead();
 
-    if (game.t >= RUN_TIME) {
+    if (game.mode === 'daily' && game.t >= RUN_TIME) {
       endRun('time');
       return;
     }
@@ -1631,7 +2010,7 @@
     if (!game || game.state !== 'playing') return;
 
     const score = computeScore(reason === 'win' ? 1000 : 0);
-    const time = Math.min(game.t, RUN_TIME);
+    const time = game.mode === 'daily' ? Math.min(game.t, RUN_TIME) : game.t;
 
     if (reason === 'win') {
       if (game.boss) {
@@ -1659,40 +2038,53 @@
     }
 
     const date = game.runDateKey;
+    const mode = game.mode;
     let newBest = false;
 
-    if (save.todayDate !== date) {
-      save.todayDate = date;
-      save.todayBest = 0;
-    }
-    if (score > save.todayBest) {
-      save.todayBest = score;
-      newBest = true;
-    }
-    if (score > save.best) save.best = score;
-
-    if (save.lastPlayed !== date) {
-      if (save.lastPlayed && addDaysKey(date, -1) === save.lastPlayed) {
-        save.streak = (save.streak || 0) + 1;
-      } else {
-        save.streak = 1;
+    if (mode === 'daily') {
+      if (save.todayDate !== date) {
+        save.todayDate = date;
+        save.todayBest = 0;
       }
-      save.lastPlayed = date;
+      if (score > save.todayBest) {
+        save.todayBest = score;
+        newBest = true;
+      }
+      if (score > save.best) save.best = score;
+
+      if (save.lastPlayed !== date) {
+        if (save.lastPlayed && addDaysKey(date, -1) === save.lastPlayed) {
+          save.streak = (save.streak || 0) + 1;
+        } else {
+          save.streak = 1;
+        }
+        save.lastPlayed = date;
+      } else {
+        save.streak = Math.max(1, save.streak || 1);
+      }
     } else {
-      save.streak = Math.max(1, save.streak || 1);
+      if (score > (save.endlessBest || 0)) {
+        save.endlessBest = score;
+        newBest = true;
+      }
+      save.endlessRuns = (save.endlessRuns || 0) + 1;
     }
+
     save.runs = (save.runs || 0) + 1;
     persist();
 
     const result = {
+      mode,
       reason,
       score,
       time,
       kills: game.kills,
       level: game.level,
+      bossKills: game.bossKills || 0,
       newBest,
-      todayBest: save.todayBest,
-      best: save.best,
+      todayBest: save.todayDate === date ? save.todayBest : 0,
+      best: save.best || 0,
+      endlessBest: save.endlessBest || 0,
       dateKey: date,
       runId: game.runId
     };
@@ -1734,16 +2126,29 @@
   }
 
   function renderResult(result) {
-    const win = result.reason === 'win';
+    const endless = result.mode === 'endless';
+    const win = result.reason === 'win' && !endless;
+
     el.result.classList.toggle('is-win', win);
-    el.resultBadge.textContent = win ? 'BOSS 已击败' : result.reason === 'dead' ? '你倒下了' : 'Boss 还没倒下';
-    el.resultTitle.textContent = win ? '通关！' : result.reason === 'dead' ? '阵亡' : '时间到';
+    if (endless) {
+      el.resultBadge.textContent = result.bossKills > 0
+        ? `无尽模式 · 击败 ${result.bossKills} 个 Boss`
+        : '无尽模式';
+      el.resultTitle.textContent = '无尽结束';
+    } else {
+      el.resultBadge.textContent = win ? 'BOSS 已击败' : result.reason === 'dead' ? '你倒下了' : 'Boss 还没倒下';
+      el.resultTitle.textContent = win ? '通关！' : result.reason === 'dead' ? '阵亡' : '时间到';
+    }
+    el.newRecord.textContent = endless ? '无尽新纪录' : '今日新纪录';
     el.newRecord.classList.toggle('hidden', !result.newBest);
     el.resultTime.textContent = fmtTime(result.time);
     el.resultKills.textContent = fmtNum(result.kills);
     el.resultLevel.textContent = String(result.level);
-    el.resultTodayBest.textContent = fmtNum(result.todayBest);
-    el.resultAllBest.textContent = fmtNum(result.best);
+    if (endless) {
+      el.resultBest.innerHTML = `无尽最高 <b>${fmtNum(result.endlessBest)}</b> · 本局击败 <b>${result.bossKills}</b> 个 Boss`;
+    } else {
+      el.resultBest.innerHTML = `今日最佳 <b>${fmtNum(result.todayBest)}</b> · 历史最高 <b>${fmtNum(result.best)}</b>`;
+    }
     el.shareBtn.textContent = '复制战绩';
     animateCount(el.resultScore, result.score, 600);
     el.result.classList.remove('hidden');
@@ -1752,8 +2157,13 @@
   function shareText() {
     const r = game && game.result;
     if (!r) return '';
-    const status = r.reason === 'win' ? '通关' : r.reason === 'dead' ? '阵亡' : '时间到';
-    let text = `【每日一局】${dateLabelShort(r.dateKey)}｜${r.score}分｜${status}｜存活${fmtTime(r.time)}｜击杀${r.kills}｜等级${r.level}，今天你多少？`;
+    let text;
+    if (r.mode === 'endless') {
+      text = `【每日一局·无尽】存活${fmtTime(r.time)}｜击败${r.bossKills}个Boss｜击杀${r.kills}｜等级${r.level}｜${r.score}分，你能撑多久？`;
+    } else {
+      const status = r.reason === 'win' ? '通关' : r.reason === 'dead' ? '阵亡' : '时间到';
+      text = `【每日一局】${dateLabelShort(r.dateKey)}｜${r.score}分｜${status}｜存活${fmtTime(r.time)}｜击杀${r.kills}｜等级${r.level}，今天你多少？`;
+    }
     if ((location.protocol === 'http:' || location.protocol === 'https:') && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       text += `\n${location.origin}${location.pathname}`;
     }
@@ -1930,12 +2340,24 @@
         ctx.restore();
       }
 
+      if (e.kind === 'bomber' && e.fuse >= 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.22 + 0.14 * Math.sin(bgTime * 18);
+        ctx.strokeStyle = COLORS.orange;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 95, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.scale(spawnScale, spawnScale);
       ctx.globalAlpha = alpha;
 
-      if (e.kind === 'chaser') {
+      if (e.kind === 'chaser' || e.kind === 'spawnling') {
         ctx.rotate(aim);
         ctx.fillStyle = e.flash > 0 ? '#ffffff' : e.color;
         ctx.beginPath();
@@ -1988,6 +2410,92 @@
         ctx.beginPath();
         ctx.arc(0, 0, e.r * 0.42, 0, Math.PI * 2);
         ctx.fill();
+      } else if (e.kind === 'splitter') {
+        ctx.rotate(bgTime * 0.45);
+        ctx.fillStyle = e.flash > 0 ? '#ffffff' : e.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r);
+        ctx.lineTo(e.r, 0);
+        ctx.lineTo(0, e.r);
+        ctx.lineTo(-e.r, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(5, 10, 25, 0.55)';
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = e.color;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(side * e.r * 0.58, 0, e.r * 0.17, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (e.kind === 'bomber') {
+        const pulse = e.fuse >= 0 ? 0.5 + 0.5 * Math.sin(bgTime * 30) : 0;
+        ctx.rotate(bgTime * 0.7);
+        ctx.fillStyle = e.flash > 0
+          ? '#ffffff'
+          : e.fuse >= 0
+            ? `rgba(255, 122, 69, ${0.65 + 0.35 * pulse})`
+            : e.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = e.fuse >= 0 ? '#ffffff' : 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = e.fuse >= 0 ? 2 : 1;
+        ctx.stroke();
+        ctx.fillStyle = '#fff2d9';
+        ctx.beginPath();
+        ctx.arc(e.r * 0.38, -e.r * 0.5, 2.2 + pulse * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (e.kind === 'tank') {
+        ctx.rotate(bgTime * 0.2);
+        ctx.fillStyle = e.flash > 0 ? '#ffffff' : 'rgba(46, 35, 86, 0.92)';
+        ctx.strokeStyle = e.flash > 0 ? '#ffffff' : e.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI * 2) / 8;
+          const px = Math.cos(a) * e.r * 1.05;
+          const py = Math.sin(a) * e.r * 1.05;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI * 2) / 6;
+          const px = Math.cos(a) * e.r * 0.58;
+          const py = Math.sin(a) * e.r * 0.58;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.fillStyle = e.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (e.slowT > 0) {
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.strokeStyle = '#7be4ff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
 
       ctx.restore();
@@ -1997,11 +2505,14 @@
   function drawBoss() {
     const b = game.boss;
     if (!b) return;
+    const tier = b.tier || 0;
+    const tierColor = tier % 2 === 0 ? COLORS.pink : '#c084fc';
+    const main = b.flash > 0 ? '#ffffff' : b.phase2 ? '#ffb84d' : tierColor;
 
     if (b.state === 'wind') {
       ctx.save();
       ctx.globalAlpha = 0.5;
-      ctx.strokeStyle = COLORS.pink;
+      ctx.strokeStyle = tierColor;
       ctx.lineWidth = 3;
       ctx.setLineDash([12, 10]);
       ctx.beginPath();
@@ -2013,7 +2524,7 @@
 
     ctx.save();
     const glow = ctx.createRadialGradient(b.x, b.y, 5, b.x, b.y, b.r * 2.8);
-    glow.addColorStop(0, b.phase2 ? 'rgba(255, 209, 102, 0.26)' : 'rgba(255, 61, 139, 0.24)');
+    glow.addColorStop(0, b.phase2 ? 'rgba(255, 209, 102, 0.26)' : tier % 2 === 0 ? 'rgba(255, 61, 139, 0.24)' : 'rgba(192, 132, 252, 0.24)');
     glow.addColorStop(1, 'rgba(255, 61, 139, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -2024,7 +2535,6 @@
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(bgTime * 0.35);
-    const main = b.flash > 0 ? '#ffffff' : b.phase2 ? '#ffb84d' : COLORS.pink;
     ctx.fillStyle = 'rgba(48, 9, 35, 0.92)';
     ctx.strokeStyle = main;
     ctx.lineWidth = 3;
@@ -2041,7 +2551,11 @@
     ctx.stroke();
 
     ctx.rotate(-bgTime * 0.65);
-    ctx.strokeStyle = b.phase2 ? 'rgba(255, 209, 102, 0.75)' : 'rgba(255, 61, 139, 0.7)';
+    ctx.strokeStyle = b.phase2
+      ? 'rgba(255, 209, 102, 0.75)'
+      : tier % 2 === 0
+        ? 'rgba(255, 61, 139, 0.7)'
+        : 'rgba(192, 132, 252, 0.75)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -2056,7 +2570,7 @@
     ctx.restore();
 
     ctx.save();
-    ctx.fillStyle = b.phase2 ? COLORS.yellow : COLORS.pink;
+    ctx.fillStyle = b.phase2 ? COLORS.yellow : tierColor;
     ctx.beginPath();
     ctx.arc(b.x, b.y, 8 + Math.sin(bgTime * 5) * 1.5, 0, Math.PI * 2);
     ctx.fill();
@@ -2065,6 +2579,17 @@
     ctx.arc(b.x, b.y, 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+
+    if (b.slowT > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = '#7be4ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r + 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawPlayer() {
@@ -2125,6 +2650,19 @@
       ctx.arc(p.x, p.y, p.r + 9 + Math.sin(game.t * 20) * 2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+    }
+
+    if (p.shield > 0) {
+      for (let i = 0; i < p.shield; i++) {
+        ctx.save();
+        ctx.globalAlpha = 0.35 + 0.16 * Math.sin(bgTime * 4 + i);
+        ctx.strokeStyle = COLORS.cyan;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r + 8 + i * 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -2234,7 +2772,7 @@
     ctx.strokeStyle = COLORS.cyan;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(j.ox, j.oy, 54, 0, Math.PI * 2);
+    ctx.arc(j.ox, j.oy, JOY_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 0.06;
     ctx.fillStyle = COLORS.cyan;
@@ -2242,13 +2780,13 @@
     ctx.globalAlpha = 0.24;
     ctx.fillStyle = COLORS.cyan;
     ctx.beginPath();
-    ctx.arc(j.ox + j.dx, j.oy + j.dy, 21, 0, Math.PI * 2);
+    ctx.arc(j.ox + j.dx, j.oy + j.dy, 18, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 0.75;
     ctx.strokeStyle = COLORS.cyan;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(j.ox + j.dx, j.oy + j.dy, 21, 0, Math.PI * 2);
+    ctx.arc(j.ox + j.dx, j.oy + j.dy, 18, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -2361,7 +2899,8 @@
   // ---------- events ----------
 
   function bindEvents() {
-    el.startBtn.addEventListener('click', startRun);
+    el.startBtn.addEventListener('click', () => startRun('daily'));
+    el.endlessBtn.addEventListener('click', () => startRun('endless'));
     el.helpBtn.addEventListener('click', openHelp);
     el.closeHelpBtn.addEventListener('click', closeHelp);
     el.homeMuteBtn.addEventListener('click', toggleMute);
@@ -2369,11 +2908,12 @@
     el.pauseBtn.addEventListener('click', togglePause);
     el.resumeBtn.addEventListener('click', resumeGame);
     el.restartPauseBtn.addEventListener('click', () => {
+      const mode = game ? game.mode : 'daily';
       el.pause.classList.add('hidden');
-      startRun();
+      startRun(mode);
     });
     el.homePauseBtn.addEventListener('click', showHome);
-    el.againBtn.addEventListener('click', startRun);
+    el.againBtn.addEventListener('click', () => startRun(game ? game.mode : 'daily'));
     el.shareBtn.addEventListener('click', copyResult);
     el.homeResultBtn.addEventListener('click', showHome);
 
@@ -2463,13 +3003,17 @@
       checkLevelUp,
       openUpgrade,
       chooseUpgrade,
+      applyUpgrade,
       spawnBoss,
       killBoss,
       spawnEnemy,
+      damageEnemy,
       damagePlayer,
       update,
       buildSchedule,
+      buildEndlessSchedule,
       rollUpgradeOptions,
+      shareText,
       dateKey
     };
   }
