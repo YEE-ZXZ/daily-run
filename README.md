@@ -8,6 +8,7 @@
 
 当前版本：0.5.0
 
+- 离线文档（本地直接打开）：`D:\Work\daily-run\docs.html`
 - 游戏文档：[GAME_GUIDE.md](GAME_GUIDE.md)
 - 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 后续更新建议：[ROADMAP.md](ROADMAP.md)
@@ -46,6 +47,7 @@ python -m http.server 8787 --bind 0.0.0.0
 - `GAME_GUIDE.md`：完整玩家文档
 - `CHANGELOG.md`：版本更新日志
 - `ROADMAP.md`：后续更新的建议清单
+- `docs.html`：离线版完整文档，包含游戏文档、更新日志和后续建议；双击即可打开，游戏内「怎么玩」也有入口
 
 排行榜后端独立部署在 Netlify：
 
