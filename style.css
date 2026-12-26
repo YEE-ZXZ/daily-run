@@ -337,9 +337,15 @@ p {
 /* ---------- home ---------- */
 
 .home {
+  overflow-y: auto;
+  scrollbar-width: none;
   background:
     radial-gradient(80% 48% at 50% 12%, rgba(32, 70, 150, 0.3), transparent 70%),
     linear-gradient(180deg, rgba(3, 7, 20, 0.06) 0%, rgba(3, 7, 20, 0.42) 54%, rgba(2, 5, 15, 0.93) 100%);
+}
+
+.home::-webkit-scrollbar {
+  display: none;
 }
 
 .home-sound {
@@ -400,9 +406,9 @@ h1 {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-top: 28px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 24px;
 }
 
 .stat {
