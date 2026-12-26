@@ -12,6 +12,7 @@
   const DASH_COOLDOWN = 3.2;
   const DASH_TIME = 0.16;
   const DASH_SPEED = 820;
+  const BAND_JOY_RADIUS = 40;
   const MAX_LEVEL = 20;
   const STORE_KEY = 'daily-run-v1';
   const JOY_RADIUS = 44;
@@ -189,14 +190,20 @@
     homeMuteBtn: $('homeMuteBtn'),
     dateLabel: $('dateLabel'),
     homeToday: $('homeToday'),
-    homeBest: $('homeBest'),
     homeEndless: $('homeEndless'),
     homeStreak: $('homeStreak'),
     startBtn: $('startBtn'),
-    endlessBtn: $('endlessBtn'),
-    weeklyBtn: $('weeklyBtn'),
-    affixLabel: $('affixLabel'),
-    weeklyNote: $('weeklyNote'),
+    modeDailyBtn: $('modeDailyBtn'),
+    modeWeeklyBtn: $('modeWeeklyBtn'),
+    modeEndlessBtn: $('modeEndlessBtn'),
+    modeTitle: $('modeTitle'),
+    modeBadge: $('modeBadge'),
+    modeDesc: $('modeDesc'),
+    modeAffix: $('modeAffix'),
+    modeBestLabel: $('modeBestLabel'),
+    modeBest: $('modeBest'),
+    homeWeekly: $('homeWeekly'),
+    homeCodexBtn: $('homeCodexBtn'),
     pauseStats: $('pauseStats'),
     pauseCodexBtn: $('pauseCodexBtn'),
     dashBtn: $('dashBtn'),
@@ -207,9 +214,13 @@
     codexTabs: $('codexTabs'),
     codexBody: $('codexBody'),
     helpCodexBtn: $('helpCodexBtn'),
+    controlModeBtn: $('controlModeBtn'),
     leaderboardBtn: $('leaderboardBtn'),
     helpBtn: $('helpBtn'),
-    seedLabel: $('seedLabel'),
+    controlBand: $('controlBand'),
+    joystickZone: $('joystickZone'),
+    joystickBase: $('joystickBase'),
+    joystickKnob: $('joystickKnob'),
     upgrade: $('upgrade'),
     upgradeTitle: $('upgradeTitle'),
     upgradeSub: $('upgradeSub'),
@@ -266,6 +277,7 @@
   let uploadRequest = 0;
   let codexTab = 'upgrades';
   let uploadBusy = false;
+  let homeMode = 'daily';
   let audioCtx = null;
   let masterGain = null;
   const lastSfx = {};
@@ -442,7 +454,7 @@
       weeklyRuns: 0,
       playerId: '',
       playerName: '',
-      settings: { muted: false }
+      settings: { muted: false, controlMode: '' }
     };
     try {
       const raw = localStorage.getItem(STORE_KEY);
@@ -662,7 +674,7 @@
       damageTexts: [],
       shockwaves: [],
       enemyIdCounter: 0,
-      joystick: { active: false, pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0, mag: 0, nx: 0, ny: 0 },
+      joystick: { active: false, pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0, mag: 0, nx: 0, ny: 0, band: false },
       keys: {},
       aimAngle: -Math.PI / 2,
       flash: 0,
@@ -675,7 +687,7 @@
 
   function newPlayer() {
     const top = Math.min(96, H * 0.3);
-    const y = Math.max(top + 30, Math.min(H * 0.68, H - 80));
+    const y = Math.max(top + 30, Math.min(H * 0.62, H - 80));
     return {
       x: W / 2,
       y,
@@ -1094,6 +1106,7 @@
         ? pickAffixes(`weekly:${game.weekKey}`, 2)
         : [];
     game.affixEffects = affixEffectsFor(game.affixes);
+    syncControlBand();
     game.player = newPlayer();
     applyAffixEffectsToPlayer(game.player);
     game.t = 0;
@@ -1135,6 +1148,7 @@
     el.result.classList.add('hidden');
     el.result.classList.remove('is-win');
     if (el.dashBtn) el.dashBtn.classList.add('hidden');
+    syncControlBand();
     updateHomeUI();
   }
 
@@ -1143,21 +1157,113 @@
     const today = dateKey();
     lastHomeDate = today;
     el.dateLabel.textContent = dateLabel(today);
-    el.seedLabel.textContent = `题面 ${today}`;
     const todayBest = save.todayDate === today ? save.todayBest : 0;
-    el.homeToday.textContent = fmtNum(todayBest);
-    el.homeBest.textContent = fmtNum(save.best || 0);
-    el.homeEndless.textContent = fmtNum(save.endlessBest || 0);
-    el.homeStreak.textContent = String(effectiveStreak(today));
-    el.startBtn.textContent = todayBest > 0 ? '再挑战一次' : '开始今日挑战';
-
-    const dailyAffix = pickAffixes(`daily:${today}`, 1)[0];
-    el.affixLabel.textContent = dailyAffix ? `今日词缀：${dailyAffix.name} · ${dailyAffix.desc}` : '';
     const wk = weekKey();
     const weeklyBest = save.weeklyKey === wk ? (save.weeklyBest || 0) : 0;
+    const endlessBest = save.endlessBest || 0;
+    el.homeToday.textContent = fmtNum(todayBest);
+    el.homeWeekly.textContent = fmtNum(weeklyBest);
+    el.homeEndless.textContent = fmtNum(endlessBest);
+    el.homeStreak.textContent = String(effectiveStreak(today));
+
+    const modeButtons = {
+      daily: el.modeDailyBtn,
+      weekly: el.modeWeeklyBtn,
+      endless: el.modeEndlessBtn
+    };
+    for (const [mode, button] of Object.entries(modeButtons)) {
+      const active = mode === homeMode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+    }
+
+    const dailyAffix = pickAffixes(`daily:${today}`, 1)[0];
     const weekAffixes = pickAffixes(`weekly:${wk}`, 2);
-    const weekAffixText = weekAffixes.map((affix) => affix.name).join(' + ');
-    el.weeklyNote.textContent = `本周挑战 ${weekLabel(wk)} · 词缀：${weekAffixText} · 本周最佳 ${fmtNum(weeklyBest)}`;
+    if (homeMode === 'weekly') {
+      el.modeTitle.textContent = '每周挑战';
+      el.modeBadge.textContent = '周一刷新';
+      el.modeDesc.textContent = `本周 ${weekLabel(wk)} · 固定题面`;
+      el.modeAffix.textContent = `本周词缀：${weekAffixes.map((affix) => `${affix.name}`).join(' + ')} · 详情见图鉴`;
+      el.modeBestLabel.textContent = '本周最佳';
+      el.modeBest.textContent = fmtNum(weeklyBest);
+      el.startBtn.textContent = weeklyBest > 0 ? '再挑战一次' : '开始本周挑战';
+    } else if (homeMode === 'endless') {
+      el.modeTitle.textContent = '无尽模式';
+      el.modeBadge.textContent = '无上限';
+      el.modeDesc.textContent = '没有时间上限 · 等级不封顶';
+      el.modeAffix.textContent = '3:00 后威胁升级 · 掉落道具 · Boss 越打越强';
+      el.modeBestLabel.textContent = '无尽最高';
+      el.modeBest.textContent = fmtNum(endlessBest);
+      el.startBtn.textContent = endlessBest > 0 ? '再玩一次' : '开始无尽模式';
+    } else {
+      el.modeTitle.textContent = '每日挑战';
+      el.modeBadge.textContent = '3 分钟';
+      el.modeDesc.textContent = '最多 3 分钟 · 2:00 出现 Boss';
+      el.modeAffix.textContent = dailyAffix ? `今日词缀：${dailyAffix.name} · ${dailyAffix.desc}` : '';
+      el.modeBestLabel.textContent = '今日最佳';
+      el.modeBest.textContent = fmtNum(todayBest);
+      el.startBtn.textContent = todayBest > 0 ? '再挑战一次' : '开始今日挑战';
+    }
+  }
+
+  function setHomeMode(mode) {
+    if (mode !== 'daily' && mode !== 'weekly' && mode !== 'endless') return;
+    homeMode = mode;
+    updateHomeUI();
+  }
+
+  function prefersBandControl() {
+    try {
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+    } catch (err) {
+      // Ignore and use the screen-width / touch-point fallback.
+    }
+    if (window.innerWidth <= 520) return true;
+    return Boolean(window.navigator && window.navigator.maxTouchPoints > 0);
+  }
+
+  function effectiveControlMode() {
+    const explicit = save && save.settings ? save.settings.controlMode : '';
+    if (explicit === 'band' || explicit === 'anywhere') return explicit;
+    return prefersBandControl() ? 'band' : 'anywhere';
+  }
+
+  function hideBandJoystick() {
+    if (el.controlBand) el.controlBand.classList.remove('is-active');
+    if (el.joystickBase) el.joystickBase.classList.add('hidden');
+    if (el.joystickKnob) el.joystickKnob.style.transform = '';
+  }
+
+  function syncControlBand() {
+    const active = Boolean(game
+      && game.state !== 'home'
+      && game.state !== 'result'
+      && effectiveControlMode() === 'band');
+    el.app.classList.toggle('play-band', active);
+    if (el.controlBand) el.controlBand.classList.toggle('hidden', !active);
+    if (!active) {
+      if (game && game.joystick) resetJoystick();
+      else hideBandJoystick();
+    }
+    resize();
+  }
+
+  function updateControlModeUI() {
+    if (!el.controlModeBtn) return;
+    const mode = effectiveControlMode();
+    el.controlModeBtn.textContent = mode === 'band' ? '操控方式：两指操作区' : '操控方式：任意处拖动';
+    el.controlModeBtn.classList.toggle('is-anywhere', mode === 'anywhere');
+    el.controlModeBtn.setAttribute('aria-label', `${el.controlModeBtn.textContent}，点击切换`);
+  }
+
+  function toggleControlMode() {
+    if (!save) return;
+    const next = effectiveControlMode() === 'band' ? 'anywhere' : 'band';
+    save.settings.controlMode = next;
+    persist();
+    updateControlModeUI();
+    if (game && game.state === 'home') syncControlBand();
+    toast(next === 'band' ? '已切换：左下闪避 + 右下摇杆（下一局生效）' : '已切换：任意处拖动移动（下一局生效）');
   }
 
   function pauseGame() {
@@ -1310,9 +1416,16 @@
     j.mag = 0;
     j.nx = 0;
     j.ny = 0;
+    j.band = false;
+    hideBandJoystick();
     if (pointerId !== null && pointerId !== undefined) {
       try {
         canvas.releasePointerCapture(pointerId);
+      } catch (err) {
+        // Ignore. The pointer may already be released.
+      }
+      try {
+        if (el.joystickZone) el.joystickZone.releasePointerCapture(pointerId);
       } catch (err) {
         // Ignore. The pointer may already be released.
       }
@@ -1329,6 +1442,7 @@
 
   function onPointerDown(e) {
     if (!game || game.state !== 'playing') return;
+    if (el.app.classList.contains('play-band')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (game.joystick.active) return;
     ensureAudio();
@@ -1337,6 +1451,7 @@
     const j = game.joystick;
     j.active = true;
     j.pointerId = e.pointerId;
+    j.band = false;
     j.ox = pos.x;
     j.oy = pos.y;
     j.dx = 0;
@@ -1383,6 +1498,77 @@
   function onPointerUp(e) {
     const j = game && game.joystick;
     if (!j || !j.active || e.pointerId !== j.pointerId) return;
+    resetJoystick();
+  }
+
+  function onBandJoystickDown(e) {
+    if (!game || game.state !== 'playing') return;
+    if (!el.app.classList.contains('play-band')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (game.joystick.active) return;
+    ensureAudio();
+    const bandRect = el.controlBand.getBoundingClientRect();
+    const radius = BAND_JOY_RADIUS + 8;
+    const x = clamp(e.clientX - bandRect.left, radius, bandRect.width - radius);
+    const y = clamp(e.clientY - bandRect.top, radius, bandRect.height - radius);
+    const j = game.joystick;
+    j.active = true;
+    j.pointerId = e.pointerId;
+    j.band = true;
+    j.ox = x;
+    j.oy = y;
+    j.dx = 0;
+    j.dy = 0;
+    j.mag = 0;
+    j.nx = 0;
+    j.ny = 0;
+    if (el.joystickBase) {
+      el.joystickBase.style.left = `${x}px`;
+      el.joystickBase.style.top = `${y}px`;
+      el.joystickBase.classList.remove('hidden');
+    }
+    if (el.joystickKnob) el.joystickKnob.style.transform = '';
+    if (el.controlBand) el.controlBand.classList.add('is-active');
+    try {
+      el.joystickZone.setPointerCapture(e.pointerId);
+    } catch (err) {
+      // Ignore.
+    }
+    e.preventDefault();
+  }
+
+  function onBandJoystickMove(e) {
+    const j = game && game.joystick;
+    if (!j || !j.active || !j.band || e.pointerId !== j.pointerId) return;
+    const bandRect = el.controlBand.getBoundingClientRect();
+    let dx = e.clientX - bandRect.left - j.ox;
+    let dy = e.clientY - bandRect.top - j.oy;
+    let d = Math.hypot(dx, dy);
+    if (d > BAND_JOY_RADIUS) {
+      const k = BAND_JOY_RADIUS / d;
+      dx *= k;
+      dy *= k;
+      d = BAND_JOY_RADIUS;
+    }
+    j.dx = dx;
+    j.dy = dy;
+    j.mag = Math.min(1, Math.sqrt(d / BAND_JOY_RADIUS));
+    if (d > 0.001) {
+      j.nx = dx / d;
+      j.ny = dy / d;
+    } else {
+      j.nx = 0;
+      j.ny = 0;
+    }
+    if (el.joystickKnob) {
+      el.joystickKnob.style.transform = `translate(-50%, -50%) translate(${dx}px, ${dy}px)`;
+    }
+    e.preventDefault();
+  }
+
+  function onBandJoystickUp(e) {
+    const j = game && game.joystick;
+    if (!j || !j.active || !j.band || e.pointerId !== j.pointerId) return;
     resetJoystick();
   }
 
@@ -2880,6 +3066,7 @@
     game.result = result;
     game.state = 'result';
     resetJoystick();
+    syncControlBand();
     el.hud.classList.add('hidden');
     if (el.dashBtn) el.dashBtn.classList.add('hidden');
     el.result.classList.add('hidden');
@@ -3959,7 +4146,8 @@
     ctx.font = '600 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const text = '拖动屏幕移动 · 自动射击';
+    const band = el.app.classList.contains('play-band');
+    const text = band ? '左下闪避 · 右下移动 · 自动射击' : '拖动屏幕移动 · 自动射击';
     const y = H - 62;
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
@@ -4046,7 +4234,7 @@
       drawWorld();
       ctx.restore();
 
-      if (game.state === 'playing') drawJoystick();
+      if (game.state === 'playing' && !el.app.classList.contains('play-band')) drawJoystick();
       drawLowHp();
       drawFlash();
     }
@@ -4106,13 +4294,16 @@
   // ---------- events ----------
 
   function bindEvents() {
-    el.startBtn.addEventListener('click', () => startRun('daily'));
-    el.endlessBtn.addEventListener('click', () => startRun('endless'));
-    el.weeklyBtn.addEventListener('click', () => startRun('weekly'));
+    el.startBtn.addEventListener('click', () => startRun(homeMode));
+    el.modeDailyBtn.addEventListener('click', () => setHomeMode('daily'));
+    el.modeWeeklyBtn.addEventListener('click', () => setHomeMode('weekly'));
+    el.modeEndlessBtn.addEventListener('click', () => setHomeMode('endless'));
     el.helpBtn.addEventListener('click', openHelp);
     el.closeHelpBtn.addEventListener('click', closeHelp);
+    el.homeCodexBtn.addEventListener('click', () => openCodex('upgrades'));
     el.helpCodexBtn.addEventListener('click', () => openCodex('upgrades'));
     el.pauseCodexBtn.addEventListener('click', () => openCodex('upgrades'));
+    el.controlModeBtn.addEventListener('click', toggleControlMode);
     el.closeCodexBtn.addEventListener('click', closeCodex);
     el.codexCloseBtn.addEventListener('click', closeCodex);
     el.codexTabs.addEventListener('click', (event) => {
@@ -4170,6 +4361,13 @@
     canvas.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('lostpointercapture', onPointerUp);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    el.joystickZone.addEventListener('pointerdown', onBandJoystickDown);
+    el.joystickZone.addEventListener('pointermove', onBandJoystickMove);
+    el.joystickZone.addEventListener('pointerup', onBandJoystickUp);
+    el.joystickZone.addEventListener('pointercancel', onBandJoystickUp);
+    el.joystickZone.addEventListener('lostpointercapture', onBandJoystickUp);
+    el.joystickZone.addEventListener('contextmenu', (e) => e.preventDefault());
 
     el.dashBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -4255,6 +4453,8 @@
     resize();
     bindEvents();
     updateMuteUI();
+    updateControlModeUI();
+    syncControlBand();
     updateHomeUI();
     last = performance.now();
     requestAnimationFrame(frame);
@@ -4294,6 +4494,9 @@
       updatePauseStats,
       weekKey,
       pickAffixes,
+      setHomeMode,
+      effectiveControlMode,
+      toggleControlMode,
       openLeaderboard,
       closeLeaderboard,
       uploadScore,
