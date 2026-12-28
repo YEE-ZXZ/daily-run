@@ -173,40 +173,40 @@
       name: '新星',
       tag: '均衡',
       passive: '标准属性',
-      desc: '没有额外偏向，适合第一次玩。',
+      desc: '没有额外偏向，初始暴击率 10%；适合第一次玩。',
       color: '#42f5ff',
       shape: 'nova',
-      mods: {}
+      mods: { crit: 0.10 }
     },
     {
       id: 'ranger',
       name: '游侠',
       tag: '机动',
       passive: '轻装疾行',
-      desc: '移速 +12%，闪避冷却 -0.8 秒；最大生命 -10。',
+      desc: '移速 +12%，闪避冷却 -0.8 秒，初始暴击率 12%；最大生命 -10。',
       color: '#62ff9b',
       shape: 'ranger',
-      mods: { speedMul: 1.12, dashCooldown: 2.4, maxHpFlat: -10 }
+      mods: { speedMul: 1.12, dashCooldown: 2.4, maxHpFlat: -10, crit: 0.12 }
     },
     {
       id: 'bulwark',
       name: '铁卫',
       tag: '承伤',
       passive: '重装护甲',
-      desc: '最大生命 +35，护甲 +10%；移速 -6%。',
+      desc: '最大生命 +35，护甲 +10%，初始暴击率 8%；移速 -6%。',
       color: '#ffd166',
       shape: 'bulwark',
-      mods: { maxHpFlat: 35, armor: 0.10, speedMul: 0.94 }
+      mods: { maxHpFlat: 35, armor: 0.10, speedMul: 0.94, crit: 0.08 }
     },
     {
       id: 'gunner',
       name: '炮手',
       tag: '火力',
       passive: '重火力',
-      desc: '伤害 +18%，子弹体积 +15%；射击间隔 +8%。',
+      desc: '伤害 +18%，子弹体积 +15%，初始暴击率 12%；射击间隔 +8%。',
       color: '#ff7a45',
       shape: 'gunner',
-      mods: { damageMul: 1.18, bulletSizeMul: 1.15, fireIntervalMul: 1.08 }
+      mods: { damageMul: 1.18, bulletSizeMul: 1.15, fireIntervalMul: 1.08, crit: 0.12 }
     }
   ];
   const CHARACTER_MAP = Object.fromEntries(CHARACTERS.map((character) => [character.id, character]));
@@ -608,6 +608,7 @@
     if (mods.armor) p.armor = Math.min(0.48, (p.armor || 0) + mods.armor);
     if (mods.bulletSizeMul) p.bulletSize *= mods.bulletSizeMul;
     if (mods.dashCooldown) p.dashCooldown = mods.dashCooldown;
+    if (mods.crit) p.crit = Math.min(0.75, (p.crit || 0) + mods.crit);
     p.hp = p.maxHp;
   }
 
