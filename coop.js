@@ -2,13 +2,18 @@
   'use strict';
 
   const API_BASE = window.__COOP_API_BASE || 'https://daily-run-leaderboard.netlify.app/api/coop';
+  const FORCE_RELAY = window.__COOP_FORCE_RELAY === true;
+  // Public test relay (moonlightsturn); replace with a nearby/own TURN before real co-op gameplay.
   const ICE_SERVERS = [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    { urls: 'turn:24.22.187.233:3478', username: 'piturn', credential: 'uno3rtc' },
+    { urls: 'turn:24.22.187.233:3478?transport=tcp', username: 'piturn', credential: 'uno3rtc' }
   ];
   const POLL_INTERVAL_MS = 1200;
   const CONNECTED_POLL_INTERVAL_MS = 3000;
   const PING_INTERVAL_MS = 1500;
-  const ICE_TIMEOUT_MS = 4000;
+  const ICE_TIMEOUT_MS = 8000;
+  const PATH_INTERVAL_MS = 5000;
   const CODE_LENGTH = 5;
   const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/;
 
@@ -34,6 +39,7 @@
 
   let pollTimer = 0;
   let pingTimer = 0;
+  let pathTimer = 0;
   let requestSeq = 0;
   const state = {
     active: false,
@@ -48,6 +54,8 @@
     connected: false,
     failed: false,
     rtt: null,
+    rttSamples: [],
+    pathLabel: '',
     offerPublished: false,
     readyForOffer: false,
     guestSeen: false,
@@ -151,6 +159,7 @@
     state.room = room;
     if (el.coopRoomCode) el.coopRoomCode.textContent = room.code || state.code;
     if (el.coopLinkInput) el.coopLinkInput.value = buildInviteLink(room.code || state.code);
+    if (el.coopLeaveBtn) el.coopLeaveBtn.textContent = state.role === 'host' ? '关闭房间' : '离开房间';
     renderPlayers(room);
   }
 
@@ -256,20 +265,46 @@
     state.pendingPings.clear();
   }
 
+  function stopPathMonitor() {
+    if (pathTimer) clearInterval(pathTimer);
+    pathTimer = 0;
+  }
+
   function closePeer() {
-    if (state.channel) {
-      try { state.channel.close(); } catch (err) { /* ignore */ }
-    }
-    if (state.pc) {
-      try { state.pc.close(); } catch (err) { /* ignore */ }
-    }
+    const channel = state.channel;
+    const pc = state.pc;
     state.channel = null;
     state.pc = null;
+    if (channel) {
+      channel.removeEventListener('open', handleChannelOpen);
+      channel.removeEventListener('close', handleChannelClose);
+      channel.removeEventListener('message', handleChannelMessage);
+      try { channel.close(); } catch (err) { /* ignore */ }
+    }
+    if (pc) {
+      try { pc.close(); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function resetHostConnectionForNextGuest() {
+    stopPings();
+    stopPathMonitor();
+    closePeer();
+    state.connected = false;
+    state.failed = false;
+    state.rtt = null;
+    state.rttSamples = [];
+    state.pathLabel = '';
+    state.remoteDescSet = false;
+    state.offerPublished = false;
+    state.readyForOffer = false;
+    state.guestSeen = false;
   }
 
   function resetSession() {
     stopPolling();
     stopPings();
+    stopPathMonitor();
     closePeer();
     state.active = false;
     state.busy = false;
@@ -280,6 +315,8 @@
     state.connected = false;
     state.failed = false;
     state.rtt = null;
+    state.rttSamples = [];
+    state.pathLabel = '';
     state.offerPublished = false;
     state.readyForOffer = false;
     state.guestSeen = false;
@@ -303,6 +340,7 @@
     setBusy(false);
     if (options && options.hide) {
       el.coop.classList.add('hidden');
+      window.__coopLobbyOpen = false;
       showError('');
     } else {
       showHomeStage();
@@ -318,6 +356,7 @@
       leaveRoom({ hide: true });
     } else {
       el.coop.classList.add('hidden');
+      window.__coopLobbyOpen = false;
       showHomeStage();
       showError('');
     }
@@ -328,6 +367,7 @@
     showError('');
     if (state.active) showLobbyStage();
     else showHomeStage();
+    window.__coopLobbyOpen = true;
     el.coop.classList.remove('hidden');
   }
 
@@ -406,10 +446,53 @@
 
   function updateConnectionStatus() {
     if (!state.connected) return;
-    const text = state.rtt == null
-      ? '连接成功 · 正在测延迟…'
-      : `连接成功 · 延迟 ${state.rtt} ms`;
-    setStatus(text, 'ok');
+    const parts = ['连接成功'];
+    if (state.rtt == null) parts.push('正在测延迟…');
+    else parts.push(`延迟 ${state.rtt} ms`);
+    if (state.pathLabel) parts.push(state.pathLabel);
+    setStatus(parts.join(' · '), 'ok');
+  }
+
+  async function refreshNetworkPath() {
+    const pc = state.pc;
+    if (!pc || !state.connected) return;
+    try {
+      const stats = await pc.getStats();
+      let pair = null;
+      const candidates = new Map();
+      stats.forEach((report) => {
+        if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+          candidates.set(report.id, report);
+        }
+        if (report.type === 'candidate-pair' && report.state === 'succeeded' && (report.selected || report.nominated)) {
+          pair = report;
+        }
+      });
+      if (!pair) {
+        stats.forEach((report) => {
+          if (!pair && report.type === 'candidate-pair' && report.state === 'succeeded') pair = report;
+        });
+      }
+      if (!pair) return;
+      const local = candidates.get(pair.localCandidateId);
+      const remote = candidates.get(pair.remoteCandidateId);
+      const types = [local && local.candidateType, remote && remote.candidateType].filter(Boolean);
+      if (!types.length) return;
+      let label = '直连';
+      if (types.includes('relay')) label = 'TURN 中继';
+      else if (types.some((type) => type === 'srflx' || type === 'prflx')) label = '公网直连';
+      else if (types.includes('host')) label = '局域网直连';
+      state.pathLabel = label;
+      updateConnectionStatus();
+    } catch (err) {
+      // Stats are diagnostic only; keep the connection test working without them.
+    }
+  }
+
+  function startPathMonitor() {
+    stopPathMonitor();
+    refreshNetworkPath();
+    pathTimer = setInterval(refreshNetworkPath, PATH_INTERVAL_MS);
   }
 
   function sendPing() {
@@ -436,17 +519,23 @@
     state.connected = true;
     state.failed = false;
     state.rtt = null;
+    state.rttSamples = [];
+    state.pathLabel = '';
     updateConnectionStatus();
     startPings();
+    startPathMonitor();
   }
 
   function handleChannelClose() {
     if (state.leaving) return;
     state.connected = false;
     state.rtt = null;
+    state.rttSamples = [];
+    state.pathLabel = '';
     state.failed = true;
     stopPings();
-    if (state.active) setStatus('连接已断开，请离开房间后重新创建。', 'error');
+    stopPathMonitor();
+    if (state.active) setStatus('连接已断开，请等待房主重新准备连接。', 'error');
   }
 
   function handleChannelMessage(event) {
@@ -463,7 +552,11 @@
       const sent = state.pendingPings.get(message.id);
       if (typeof sent !== 'number') return;
       state.pendingPings.delete(message.id);
-      state.rtt = Math.max(0, Math.round(performance.now() - sent));
+      const sample = Math.max(0, performance.now() - sent);
+      state.rttSamples.push(sample);
+      if (state.rttSamples.length > 5) state.rttSamples.shift();
+      const average = state.rttSamples.reduce((sum, value) => sum + value, 0) / state.rttSamples.length;
+      state.rtt = Math.round(average);
       updateConnectionStatus();
     }
   }
@@ -488,9 +581,12 @@
     state.connected = false;
     state.failed = true;
     state.rtt = null;
+    state.rttSamples = [];
+    state.pathLabel = '';
     stopPings();
+    stopPathMonitor();
     if (state.active) {
-      setStatus('直连失败：请尝试同一 WiFi，或换网络后重新创建房间。', 'error');
+      setStatus('连接失败：已尝试直连和中继，请换网络或稍后重试。', 'error');
     }
   }
 
@@ -498,7 +594,11 @@
     if (typeof window.RTCPeerConnection !== 'function') {
       throw new Error('当前浏览器不支持 WebRTC');
     }
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: 'max-bundle' });
+    const pc = new RTCPeerConnection({
+      iceServers: ICE_SERVERS,
+      bundlePolicy: 'max-bundle',
+      iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all'
+    });
     pc.addEventListener('datachannel', (event) => attachChannel(event.channel));
     pc.addEventListener('connectionstatechange', () => handlePeerState(pc));
     pc.addEventListener('iceconnectionstatechange', () => handlePeerState(pc));
@@ -508,8 +608,9 @@
   }
 
   async function prepareHostOffer() {
-    const pc = createPeer(true);
+    state.offerPublished = false;
     state.readyForOffer = false;
+    const pc = createPeer(true);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await waitForIceGathering(pc, ICE_TIMEOUT_MS);
@@ -518,6 +619,7 @@
     if (!description) throw new Error('无法生成连接信息');
     await apiSignal({ type: description.type, sdp: description.sdp });
     if (!state.active || state.pc !== pc) return;
+    state.offerPublished = true;
     state.readyForOffer = true;
     if (!state.connected && !state.failed) {
       setStatus(state.guestSeen ? '队友已加入，正在建立连接…' : '等待队友加入…');
@@ -544,7 +646,16 @@
     if (state.role === 'host') {
       if (!room.guest) {
         if (state.guestSeen) {
-          remoteGone('队友已离开，房间已关闭。');
+          resetHostConnectionForNextGuest();
+          setStatus('队友已离开，房间保持开启；正在重新准备连接…');
+          try {
+            await prepareHostOffer();
+            if (state.active && !state.connected && !state.failed) {
+              setStatus('队友已离开，房间保持开启；等待新队友加入…');
+            }
+          } catch (err) {
+            if (state.active) setStatus(`新队友连接准备失败：${errorText(err)}`, 'error');
+          }
           return;
         }
         if (!state.connected && !state.failed) {
@@ -614,7 +725,6 @@
       setBusy(false);
       try {
         await prepareHostOffer();
-        if (state.active && state.role === 'host') state.offerPublished = true;
       } catch (err) {
         if (state.active) failRoom('无法创建直连：' + errorText(err));
       }
@@ -750,7 +860,8 @@
       role: state.role,
       code: state.code,
       connected: state.connected,
-      rtt: state.rtt
+      rtt: state.rtt,
+      path: state.pathLabel
     })
   };
 
