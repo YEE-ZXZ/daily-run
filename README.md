@@ -54,7 +54,7 @@ python -m http.server 8787 --bind 0.0.0.0
 - `style.css`：界面样式
 - `game.js`：全部玩法、每日种子、存档、排行榜接入、程序化绘制和 WebAudio 音效
 - `coop.js`：双人合作连接测试大厅（建房、加入、WebRTC 连接和延迟显示）
-- `preview.png`：首页、角色 / 初始武器与手机跟随触控的预览图
+- `preview.png`：首页、双人合作大厅与手机跟随触控的预览图
 - `GAME_GUIDE.md`：完整玩家文档
 - `CHANGELOG.md`：版本更新日志
 - `ROADMAP.md`：后续更新的建议清单
