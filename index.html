@@ -59,6 +59,8 @@
             <span id="characterChipIcon" class="character-icon nova"></span>
             <span>角色</span>
             <strong id="characterChipName">新星</strong>
+            <span class="character-chip-sep">·</span>
+            <strong id="weaponChipName">脉冲枪</strong>
             <span class="character-chip-action">切换</span>
           </button>
         </div>
@@ -141,7 +143,7 @@
           <li><b>精英</b>：后期出现。黄圈迅捷（更快）、蓝虚线铁甲（更硬）、橙圈巨型（更大更疼），威胁越高出现越多。</li>
           <li><b>道具</b>：无尽模式专属。急救包回血，超频芯片短时射速翻倍，引力核心吸走全部经验，湮灭弹清场；Boss 必掉。</li>
           <li><b>新强化</b>：护甲、暴伤、汲取、巨弹、散射；无尽还会出现可无限叠加的超频核心、生命回路和寻宝雷达。</li>
-          <li><b>角色</b>：首页点「角色」切换。新星均衡、游侠机动、铁卫承伤、炮手火力；角色只改开局被动，排行榜不区分角色。</li>
+          <li><b>角色 / 初始武器</b>：首页点「角色」切换。四个角色与四种初始武器可自由组合；初始武器改变开局射击手感，排行榜不区分角色与武器。</li>
           <li><b>组合进化</b>：冰霜+新星、多重+散射、穿透+回弹、护盾+爆裂、吸血+生命回路，达到条件会自动进化。</li>
           <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲、后期精英怪，以及环形/召唤/扇射/装甲 Boss。</li>
           <li><b>闪避</b>：左下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却（游侠 2.4 秒）。</li>
@@ -157,13 +159,18 @@
       <div class="panel characters-panel">
         <div class="lb-top">
           <div>
-            <div class="eyebrow">CHARACTERS</div>
-            <h2>选择角色</h2>
+            <div class="eyebrow">LOADOUT</div>
+            <h2>角色 / 初始武器</h2>
           </div>
-          <button id="closeCharactersBtn" class="icon-btn lb-close" type="button" aria-label="关闭角色选择">×</button>
+          <button id="closeCharactersBtn" class="icon-btn lb-close" type="button" aria-label="关闭角色与武器选择">×</button>
         </div>
-        <p class="muted">每个角色有独立被动；选择保存在本机，排行榜不区分角色。</p>
+        <p class="muted">角色与初始武器可自由组合；选择保存在本机，排行榜不区分角色与武器。</p>
+        <div class="lb-tabs loadout-tabs" role="tablist" aria-label="角色与初始武器">
+          <button id="loadoutCharactersTab" class="lb-tab is-active" type="button" role="tab" aria-selected="true" data-loadout-tab="characters">角色</button>
+          <button id="loadoutWeaponsTab" class="lb-tab" type="button" role="tab" aria-selected="false" data-loadout-tab="weapons">初始武器</button>
+        </div>
         <div id="characterList" class="character-list"></div>
+        <div id="weaponList" class="character-list hidden"></div>
         <button id="charactersCloseBtn" class="btn primary" type="button">完成</button>
       </div>
     </div>
