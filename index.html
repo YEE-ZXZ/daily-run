@@ -53,7 +53,15 @@
         <div class="eyebrow">DAILY RUN</div>
         <h1>每日一局</h1>
         <p class="subtitle">每日 / 每周 / 无尽</p>
-        <div id="dateLabel" class="date-chip">—</div>
+        <div class="home-meta">
+          <div id="dateLabel" class="date-chip">—</div>
+          <button id="characterBtn" class="character-chip" type="button" aria-label="选择角色">
+            <span id="characterChipIcon" class="character-icon nova"></span>
+            <span>角色</span>
+            <strong id="characterChipName">新星</strong>
+            <span class="character-chip-action">切换</span>
+          </button>
+        </div>
       </div>
 
       <div class="mode-tabs" role="tablist" aria-label="选择模式">
@@ -108,7 +116,7 @@
       <div class="panel">
         <div class="eyebrow">PAUSED</div>
         <h2>已暂停</h2>
-        <p class="muted">移动摇杆 / 闪避按钮，角色自动射击最近的敌人。</p>
+        <p class="muted">移动角色走位，角色会自动射击最近的敌人。</p>
         <div id="pauseStats" class="pause-stats"></div>
         <button id="resumeBtn" class="btn primary" type="button">继续</button>
         <button id="pauseCodexBtn" class="btn secondary" type="button">打开图鉴</button>
@@ -122,7 +130,7 @@
         <div class="eyebrow">HOW TO PLAY</div>
         <h2>怎么玩</h2>
         <ul class="help-list">
-          <li><b>移动</b>：手机默认用右下浮动摇杆，左下按钮闪避；电脑可用 WASD / 方向键，也可以鼠标拖动。下方可切换为「任意处拖动」。</li>
+          <li><b>移动</b>：手机默认跟随触控，在画面任意位置按下出现摇杆；左下按钮闪避。电脑可用 WASD / 方向键，也可以鼠标拖动。下方可切换为「两指操作区」。</li>
           <li><b>攻击</b>：自动瞄准并射击最近的敌人，不需要按开火键。</li>
           <li><b>升级</b>：击杀掉经验，升级后从两项强化中选一项。</li>
           <li><b>排行榜</b>：首页可看今日榜、无尽榜和周榜；完全开放，不登录。结算页填个昵称就能上传成绩。</li>
@@ -133,14 +141,30 @@
           <li><b>精英</b>：后期出现。黄圈迅捷（更快）、蓝虚线铁甲（更硬）、橙圈巨型（更大更疼），威胁越高出现越多。</li>
           <li><b>道具</b>：无尽模式专属。急救包回血，超频芯片短时射速翻倍，引力核心吸走全部经验，湮灭弹清场；Boss 必掉。</li>
           <li><b>新强化</b>：护甲、暴伤、汲取、巨弹、散射；无尽还会出现可无限叠加的超频核心、生命回路和寻宝雷达。</li>
+          <li><b>角色</b>：首页点「角色」切换。新星均衡、游侠机动、铁卫承伤、炮手火力；角色只改开局被动，排行榜不区分角色。</li>
           <li><b>组合进化</b>：冰霜+新星、多重+散射、穿透+回弹、护盾+爆裂、吸血+生命回路，达到条件会自动进化。</li>
           <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲、后期精英怪，以及环形/召唤/扇射/装甲 Boss。</li>
-          <li><b>闪避</b>：左下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却。</li>
+          <li><b>闪避</b>：左下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却（游侠 2.4 秒）。</li>
         </ul>
         <button id="helpCodexBtn" class="btn ghost" type="button">打开图鉴</button>
-        <button id="controlModeBtn" class="btn ghost control-mode-btn" type="button">操控方式：两指操作区</button>
+        <button id="controlModeBtn" class="btn ghost control-mode-btn" type="button">操控方式：跟随触控</button>
         <a class="doc-link" href="docs.html" target="_blank" rel="noopener">打开完整文档 / 更新日志 / 更新建议 →</a>
         <button id="closeHelpBtn" class="btn primary" type="button">知道了</button>
+      </div>
+    </div>
+
+    <div id="characters" class="overlay hidden">
+      <div class="panel characters-panel">
+        <div class="lb-top">
+          <div>
+            <div class="eyebrow">CHARACTERS</div>
+            <h2>选择角色</h2>
+          </div>
+          <button id="closeCharactersBtn" class="icon-btn lb-close" type="button" aria-label="关闭角色选择">×</button>
+        </div>
+        <p class="muted">每个角色有独立被动；选择保存在本机，排行榜不区分角色。</p>
+        <div id="characterList" class="character-list"></div>
+        <button id="charactersCloseBtn" class="btn primary" type="button">完成</button>
       </div>
     </div>
 
