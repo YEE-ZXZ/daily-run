@@ -167,6 +167,50 @@
     bomb: '对全部敌人和 Boss 造成 90 + 等级 × 3 伤害，并清空敌方弹幕'
   };
 
+  const CHARACTERS = [
+    {
+      id: 'nova',
+      name: '新星',
+      tag: '均衡',
+      passive: '标准属性',
+      desc: '没有额外偏向，适合第一次玩。',
+      color: '#42f5ff',
+      shape: 'nova',
+      mods: {}
+    },
+    {
+      id: 'ranger',
+      name: '游侠',
+      tag: '机动',
+      passive: '轻装疾行',
+      desc: '移速 +12%，闪避冷却 -0.8 秒；最大生命 -10。',
+      color: '#62ff9b',
+      shape: 'ranger',
+      mods: { speedMul: 1.12, dashCooldown: 2.4, maxHpFlat: -10 }
+    },
+    {
+      id: 'bulwark',
+      name: '铁卫',
+      tag: '承伤',
+      passive: '重装护甲',
+      desc: '最大生命 +35，护甲 +10%；移速 -6%。',
+      color: '#ffd166',
+      shape: 'bulwark',
+      mods: { maxHpFlat: 35, armor: 0.10, speedMul: 0.94 }
+    },
+    {
+      id: 'gunner',
+      name: '炮手',
+      tag: '火力',
+      passive: '重炮',
+      desc: '伤害 +18%，子弹体积 +15%；射击间隔 +8%。',
+      color: '#ff7a45',
+      shape: 'gunner',
+      mods: { damageMul: 1.18, bulletSizeMul: 1.15, fireIntervalMul: 1.08 }
+    }
+  ];
+  const CHARACTER_MAP = Object.fromEntries(CHARACTERS.map((character) => [character.id, character]));
+
   const $ = (id) => document.getElementById(id);
   const canvas = $('game');
   const ctx = canvas.getContext('2d');
@@ -204,6 +248,13 @@
     modeBest: $('modeBest'),
     homeWeekly: $('homeWeekly'),
     homeCodexBtn: $('homeCodexBtn'),
+    characterBtn: $('characterBtn'),
+    characterChipIcon: $('characterChipIcon'),
+    characterChipName: $('characterChipName'),
+    characters: $('characters'),
+    characterList: $('characterList'),
+    closeCharactersBtn: $('closeCharactersBtn'),
+    charactersCloseBtn: $('charactersCloseBtn'),
     pauseStats: $('pauseStats'),
     pauseCodexBtn: $('pauseCodexBtn'),
     dashBtn: $('dashBtn'),
@@ -302,6 +353,13 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
     ));
+  }
+
+  function colorWithAlpha(hex, alpha) {
+    const raw = String(hex || '').replace('#', '');
+    if (!/^[0-9a-f]{6}$/i.test(raw)) return hex;
+    const num = parseInt(raw, 16);
+    return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
   }
 
   function cleanNickname(value, fallback = '匿名玩家') {
@@ -454,6 +512,7 @@
       weeklyRuns: 0,
       playerId: '',
       playerName: '',
+      characterId: 'nova',
       settings: { muted: false, controlMode: '' }
     };
     try {
@@ -476,6 +535,30 @@
     } catch (err) {
       // Local storage can be unavailable in private mode. The game still runs.
     }
+  }
+
+  function currentCharacter() {
+    const id = save && save.characterId;
+    return CHARACTER_MAP[id] || CHARACTERS[0];
+  }
+
+  function applyCharacterToPlayer(p) {
+    if (!p) return;
+    const character = currentCharacter();
+    const mods = character.mods || {};
+    p.character = character.id;
+    p.characterName = character.name;
+    p.characterColor = character.color;
+    p.characterShape = character.shape;
+    p.dashCooldown = DASH_COOLDOWN;
+    if (mods.maxHpFlat) p.maxHp = Math.max(1, p.maxHp + mods.maxHpFlat);
+    if (mods.speedMul) p.speed *= mods.speedMul;
+    if (mods.damageMul) p.damage *= mods.damageMul;
+    if (mods.fireIntervalMul) p.fireInterval *= mods.fireIntervalMul;
+    if (mods.armor) p.armor = Math.min(0.48, (p.armor || 0) + mods.armor);
+    if (mods.bulletSizeMul) p.bulletSize *= mods.bulletSizeMul;
+    if (mods.dashCooldown) p.dashCooldown = mods.dashCooldown;
+    p.hp = p.maxHp;
   }
 
   function effectiveStreak(today) {
@@ -696,6 +779,11 @@
       maxHp: 100,
       speed: PLAYER_BASE_SPEED,
       damage: 14,
+      character: 'nova',
+      characterName: '新星',
+      characterColor: COLORS.cyan,
+      characterShape: 'nova',
+      dashCooldown: DASH_COOLDOWN,
       fireInterval: 0.42,
       fireCd: 0,
       multishot: 1,
@@ -1108,6 +1196,7 @@
     game.affixEffects = affixEffectsFor(game.affixes);
     syncControlBand();
     game.player = newPlayer();
+    applyCharacterToPlayer(game.player);
     applyAffixEffectsToPlayer(game.player);
     game.t = 0;
     game.kills = 0;
@@ -1125,6 +1214,7 @@
     el.upgrade.classList.add('hidden');
     el.pause.classList.add('hidden');
     el.help.classList.add('hidden');
+    el.characters.classList.add('hidden');
     el.codex.classList.add('hidden');
     el.result.classList.add('hidden');
     el.result.classList.remove('is-win');
@@ -1148,6 +1238,7 @@
     el.result.classList.add('hidden');
     el.result.classList.remove('is-win');
     if (el.dashBtn) el.dashBtn.classList.add('hidden');
+    if (el.characters) el.characters.classList.add('hidden');
     syncControlBand();
     updateHomeUI();
   }
@@ -1165,6 +1256,13 @@
     el.homeWeekly.textContent = fmtNum(weeklyBest);
     el.homeEndless.textContent = fmtNum(endlessBest);
     el.homeStreak.textContent = String(effectiveStreak(today));
+    const character = currentCharacter();
+    if (el.characterChipName) el.characterChipName.textContent = character.name;
+    if (el.characterChipIcon) {
+      el.characterChipIcon.className = `character-icon ${character.shape}`;
+      el.characterChipIcon.style.setProperty('--char-color', character.color);
+    }
+    if (el.characterBtn) el.characterBtn.setAttribute('aria-label', `选择角色，当前 ${character.name}`);
 
     const modeButtons = {
       daily: el.modeDailyBtn,
@@ -1206,26 +1304,56 @@
     }
   }
 
+  function renderCharacters() {
+    if (!el.characterList) return;
+    const selectedId = currentCharacter().id;
+    el.characterList.innerHTML = CHARACTERS.map((character) => {
+      const selected = character.id === selectedId;
+      return `<button class="character-card${selected ? ' is-selected' : ''}" type="button" data-character="${escapeHtml(character.id)}" aria-pressed="${selected}">
+        <span class="character-icon ${escapeHtml(character.shape)}" style="--char-color:${escapeHtml(character.color)}"></span>
+        <span class="character-card-copy">
+          <span class="character-card-head"><strong>${escapeHtml(character.name)}</strong><em>${escapeHtml(character.tag)}</em></span>
+          <span class="character-card-passive">${escapeHtml(character.passive)}</span>
+          <span class="character-card-desc">${escapeHtml(character.desc)}</span>
+        </span>
+        <span class="character-card-check">${selected ? '已选' : ''}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function openCharacters() {
+    if (!game || game.state !== 'home') return;
+    renderCharacters();
+    el.characters.classList.remove('hidden');
+    sfx('click');
+  }
+
+  function closeCharacters() {
+    if (el.characters) el.characters.classList.add('hidden');
+  }
+
+  function selectCharacter(id) {
+    if (!game || game.state !== 'home') return;
+    const character = CHARACTER_MAP[id];
+    if (!character) return;
+    save.characterId = character.id;
+    persist();
+    updateHomeUI();
+    renderCharacters();
+    toast(`已选择角色：${character.name}`);
+    sfx('click');
+  }
+
   function setHomeMode(mode) {
     if (mode !== 'daily' && mode !== 'weekly' && mode !== 'endless') return;
     homeMode = mode;
     updateHomeUI();
   }
 
-  function prefersBandControl() {
-    try {
-      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
-    } catch (err) {
-      // Ignore and use the screen-width / touch-point fallback.
-    }
-    if (window.innerWidth <= 520) return true;
-    return Boolean(window.navigator && window.navigator.maxTouchPoints > 0);
-  }
-
   function effectiveControlMode() {
     const explicit = save && save.settings ? save.settings.controlMode : '';
     if (explicit === 'band' || explicit === 'anywhere') return explicit;
-    return prefersBandControl() ? 'band' : 'anywhere';
+    return 'anywhere';
   }
 
   function hideBandJoystick() {
@@ -1251,7 +1379,7 @@
   function updateControlModeUI() {
     if (!el.controlModeBtn) return;
     const mode = effectiveControlMode();
-    el.controlModeBtn.textContent = mode === 'band' ? '操控方式：两指操作区' : '操控方式：任意处拖动';
+    el.controlModeBtn.textContent = mode === 'band' ? '操控方式：两指操作区' : '操控方式：跟随触控';
     el.controlModeBtn.classList.toggle('is-anywhere', mode === 'anywhere');
     el.controlModeBtn.setAttribute('aria-label', `${el.controlModeBtn.textContent}，点击切换`);
   }
@@ -1263,7 +1391,7 @@
     persist();
     updateControlModeUI();
     if (game && game.state === 'home') syncControlBand();
-    toast(next === 'band' ? '已切换：左下闪避 + 右下摇杆（下一局生效）' : '已切换：任意处拖动移动（下一局生效）');
+    toast(next === 'band' ? '已切换：两指操作区（下一局生效）' : '已切换：跟随触控（下一局生效）');
   }
 
   function pauseGame() {
@@ -1739,7 +1867,7 @@
     p.dashVx = (ix / len) * DASH_SPEED;
     p.dashVy = (iy / len) * DASH_SPEED;
     p.dashT = DASH_TIME;
-    p.dashCd = DASH_COOLDOWN;
+    p.dashCd = p.dashCooldown || DASH_COOLDOWN;
     p.invuln = Math.max(p.invuln, 0.24);
     game.shockwaves.push({
       x: p.x,
@@ -1748,7 +1876,7 @@
       maxR: 70,
       life: 0.28,
       maxLife: 0.28,
-      color: COLORS.cyan,
+      color: p.characterColor || COLORS.cyan,
       width: 3
     });
     game.shake = Math.max(game.shake, 2.2);
@@ -3060,6 +3188,7 @@
       weekKey: game.weekKey || '',
       affixNames: (game.affixes || []).map((affix) => affix.name),
       dateKey: date,
+      characterName: game.player && game.player.characterName ? game.player.characterName : currentCharacter().name,
       runId: game.runId
     };
 
@@ -3105,19 +3234,20 @@
     const endless = result.mode === 'endless';
     const weekly = result.mode === 'weekly';
     const win = result.reason === 'win' && !endless;
+    const characterSuffix = result.characterName ? ` · 角色 ${result.characterName}` : '';
 
     resetUploadUI();
     el.result.classList.toggle('is-win', win);
     if (endless) {
-      el.resultBadge.textContent = result.bossKills > 0
+      el.resultBadge.textContent = (result.bossKills > 0
         ? `无尽模式 · 击败 ${result.bossKills} 个 Boss`
-        : '无尽模式';
+        : '无尽模式') + characterSuffix;
       el.resultTitle.textContent = '无尽结束';
     } else if (weekly) {
-      el.resultBadge.textContent = win ? '每周挑战 · BOSS 已击败' : result.reason === 'dead' ? '每周挑战 · 你倒下了' : '每周挑战 · Boss 还没倒下';
+      el.resultBadge.textContent = (win ? '每周挑战 · BOSS 已击败' : result.reason === 'dead' ? '每周挑战 · 你倒下了' : '每周挑战 · Boss 还没倒下') + characterSuffix;
       el.resultTitle.textContent = win ? '周赛通关！' : result.reason === 'dead' ? '阵亡' : '时间到';
     } else {
-      el.resultBadge.textContent = win ? 'BOSS 已击败' : result.reason === 'dead' ? '你倒下了' : 'Boss 还没倒下';
+      el.resultBadge.textContent = (win ? 'BOSS 已击败' : result.reason === 'dead' ? '你倒下了' : 'Boss 还没倒下') + characterSuffix;
       el.resultTitle.textContent = win ? '通关！' : result.reason === 'dead' ? '阵亡' : '时间到';
     }
     el.newRecord.textContent = endless ? '无尽新纪录' : weekly ? '本周新纪录' : '今日新纪录';
@@ -3471,6 +3601,7 @@
       : game.boss ? (game.boss.kindName || '环形') : '未出现';
     const rows = [
       ['模式', modeName(game.mode)],
+      ['角色', p.characterName || currentCharacter().name],
       ['时间', fmtTime(game.t)],
       ['击杀', fmtNum(game.kills)],
       ['等级', `Lv ${game.level}`],
@@ -3988,12 +4119,14 @@
   function drawPlayer() {
     const p = game.player;
     if (!p || p.dead) return;
+    const color = p.characterColor || COLORS.cyan;
+    const shape = p.characterShape || 'nova';
 
     for (let i = p.trail.length - 1; i >= 0; i--) {
       const tr = p.trail[i];
       ctx.save();
       ctx.globalAlpha = (1 - i / p.trail.length) * 0.16;
-      ctx.fillStyle = COLORS.cyan;
+      ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(tr.x, tr.y, p.r * 0.75, 0, Math.PI * 2);
       ctx.fill();
@@ -4003,8 +4136,8 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34);
-    glow.addColorStop(0, 'rgba(66, 245, 255, 0.3)');
-    glow.addColorStop(1, 'rgba(66, 245, 255, 0)');
+    glow.addColorStop(0, colorWithAlpha(color, 0.3));
+    glow.addColorStop(1, colorWithAlpha(color, 0));
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
@@ -4017,17 +4150,44 @@
     if (p.invuln > 0) {
       ctx.globalAlpha = 0.38 + 0.62 * Math.abs(Math.sin(game.t * 42));
     }
-    ctx.fillStyle = COLORS.cyan;
+    ctx.fillStyle = color;
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(p.r * 1.55, 0);
-    ctx.lineTo(-p.r, -p.r * 0.85);
-    ctx.lineTo(-p.r * 0.45, 0);
-    ctx.lineTo(-p.r, p.r * 0.85);
+    if (shape === 'ranger') {
+      ctx.moveTo(p.r * 1.75, 0);
+      ctx.lineTo(-p.r * 0.9, -p.r * 0.95);
+      ctx.lineTo(-p.r * 0.35, 0);
+      ctx.lineTo(-p.r * 0.9, p.r * 0.95);
+    } else if (shape === 'bulwark') {
+      ctx.moveTo(p.r * 1.15, 0);
+      ctx.lineTo(p.r * 0.55, -p.r * 0.95);
+      ctx.lineTo(-p.r * 0.8, -p.r * 0.95);
+      ctx.lineTo(-p.r * 1.15, 0);
+      ctx.lineTo(-p.r * 0.8, p.r * 0.95);
+      ctx.lineTo(p.r * 0.55, p.r * 0.95);
+    } else if (shape === 'gunner') {
+      ctx.moveTo(p.r * 1.2, 0);
+      ctx.lineTo(p.r * 0.025, -p.r);
+      ctx.lineTo(-p.r * 1.1, 0);
+      ctx.lineTo(p.r * 0.025, p.r);
+    } else {
+      ctx.moveTo(p.r * 1.55, 0);
+      ctx.lineTo(-p.r, -p.r * 0.85);
+      ctx.lineTo(-p.r * 0.45, 0);
+      ctx.lineTo(-p.r, p.r * 0.85);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    if (shape === 'gunner') {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(p.r * 0.8, 0);
+      ctx.lineTo(p.r * 1.72, 0);
+      ctx.stroke();
+    }
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(p.r * 0.15, 0, 3.2, 0, Math.PI * 2);
@@ -4037,7 +4197,7 @@
     if (p.invuln > 0) {
       ctx.save();
       ctx.globalAlpha = 0.35;
-      ctx.strokeStyle = COLORS.cyan;
+      ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r + 9 + Math.sin(game.t * 20) * 2, 0, Math.PI * 2);
@@ -4049,7 +4209,7 @@
       for (let i = 0; i < p.shield; i++) {
         ctx.save();
         ctx.globalAlpha = 0.35 + 0.16 * Math.sin(bgTime * 4 + i);
-        ctx.strokeStyle = COLORS.cyan;
+        ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r + 8 + i * 5, 0, Math.PI * 2);
@@ -4301,6 +4461,13 @@
     el.helpBtn.addEventListener('click', openHelp);
     el.closeHelpBtn.addEventListener('click', closeHelp);
     el.homeCodexBtn.addEventListener('click', () => openCodex('upgrades'));
+    el.characterBtn.addEventListener('click', openCharacters);
+    el.closeCharactersBtn.addEventListener('click', closeCharacters);
+    el.charactersCloseBtn.addEventListener('click', closeCharacters);
+    el.characterList.addEventListener('click', (event) => {
+      const button = event.target && event.target.closest ? event.target.closest('[data-character]') : null;
+      if (button) selectCharacter(button.dataset.character);
+    });
     el.helpCodexBtn.addEventListener('click', () => openCodex('upgrades'));
     el.pauseCodexBtn.addEventListener('click', () => openCodex('upgrades'));
     el.controlModeBtn.addEventListener('click', toggleControlMode);
@@ -4405,6 +4572,7 @@
         if (!el.codex.classList.contains('hidden')) closeCodex();
         else if (!el.leaderboard.classList.contains('hidden')) closeLeaderboard();
         else if (!el.help.classList.contains('hidden')) closeHelp();
+        else if (el.characters && !el.characters.classList.contains('hidden')) closeCharacters();
         else if (game.state === 'playing' || game.state === 'paused') togglePause();
       }
     });
@@ -4465,6 +4633,7 @@
       },
       startRun,
       endRun,
+      showHome,
       checkLevelUp,
       openUpgrade,
       chooseUpgrade,
@@ -4497,6 +4666,10 @@
       setHomeMode,
       effectiveControlMode,
       toggleControlMode,
+      openCharacters,
+      closeCharacters,
+      selectCharacter,
+      characters: CHARACTERS,
       openLeaderboard,
       closeLeaderboard,
       uploadScore,
