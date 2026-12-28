@@ -98,6 +98,7 @@
       <div class="home-bottom">
         <div class="home-links">
           <button id="leaderboardBtn" class="btn ghost" type="button">排行榜</button>
+          <button id="coopBtn" class="btn ghost" type="button">双人合作</button>
           <button id="homeCodexBtn" class="btn ghost" type="button">图鉴</button>
           <button id="helpBtn" class="btn ghost" type="button">怎么玩</button>
         </div>
@@ -144,6 +145,7 @@
           <li><b>道具</b>：无尽模式专属。急救包回血，超频芯片短时射速翻倍，引力核心吸走全部经验，湮灭弹清场；Boss 必掉。</li>
           <li><b>新强化</b>：护甲、暴伤、汲取、巨弹、散射；无尽还会出现可无限叠加的超频核心、生命回路和寻宝雷达。</li>
           <li><b>角色 / 初始武器</b>：首页点「角色」切换。四个角色各自带 8%～12% 初始暴击率，并与四种初始武器自由组合；初始武器改变开局射击手感，排行榜不区分角色与武器。</li>
+          <li><b>双人合作</b>：当前为连接测试。首页点「双人合作」创建或加入房间，两端显示连接成功与延迟后，下一步才接入合作战斗。</li>
           <li><b>组合进化</b>：冰霜+新星、多重+散射、穿透+回弹、护盾+爆裂、吸血+生命回路，达到条件会自动进化。</li>
           <li><b>怪物</b>：追兵、冲撞者、射手、分裂体、爆裂者、重甲、后期精英怪，以及环形/召唤/扇射/装甲 Boss。</li>
           <li><b>闪避</b>：左下角「闪避」按钮，电脑可按空格 / Shift；短距离冲刺并短暂无敌，3.2 秒冷却（游侠 2.4 秒）。</li>
@@ -172,6 +174,40 @@
         <div id="characterList" class="character-list"></div>
         <div id="weaponList" class="character-list hidden"></div>
         <button id="charactersCloseBtn" class="btn primary" type="button">完成</button>
+      </div>
+    </div>
+
+    <div id="coop" class="overlay hidden">
+      <div class="panel coop-panel">
+        <div class="lb-top">
+          <div>
+            <div class="eyebrow">CO-OP LAB</div>
+            <h2>双人合作</h2>
+          </div>
+          <button id="closeCoopBtn" class="icon-btn lb-close" type="button" aria-label="关闭双人合作">×</button>
+        </div>
+        <p class="muted coop-intro">第一步先验证两台设备能否实时连接；连接成功后再接入合作战斗。</p>
+        <p id="coopError" class="coop-error hidden" role="alert"></p>
+        <div id="coopHome" class="coop-stage">
+          <button id="coopCreateBtn" class="btn primary" type="button">创建房间</button>
+          <div class="coop-join-row">
+            <input id="coopCodeInput" class="nick-input coop-code-input" type="text" maxlength="5" placeholder="输入 5 位房间码" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button id="coopJoinBtn" class="btn secondary" type="button">加入</button>
+          </div>
+        </div>
+        <div id="coopLobby" class="coop-stage hidden">
+          <div class="coop-room-code">
+            <span>房间码</span>
+            <strong id="coopRoomCode">—</strong>
+          </div>
+          <div class="coop-link-row">
+            <input id="coopLinkInput" class="nick-input coop-link-input" type="text" readonly>
+            <button id="coopCopyBtn" class="btn secondary" type="button">复制邀请</button>
+          </div>
+          <div id="coopPlayers" class="coop-players"></div>
+          <div id="coopStatus" class="coop-status" role="status" aria-live="polite">等待队友加入…</div>
+          <button id="coopLeaveBtn" class="btn ghost" type="button">离开房间</button>
+        </div>
       </div>
     </div>
 
@@ -258,5 +294,6 @@
     <div id="toast" class="toast"></div>
   </div>
   <script src="game.js"></script>
+  <script src="coop.js"></script>
 </body>
 </html>
