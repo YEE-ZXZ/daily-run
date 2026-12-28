@@ -27,6 +27,7 @@ body {
   color: var(--text);
   font-family: var(--font);
   overscroll-behavior: none;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -190,7 +191,7 @@ canvas#game {
   color: #dffbff;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 18px rgba(66, 245, 255, 0.08);
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.1s ease, opacity 0.1s ease;
 }
@@ -899,11 +900,17 @@ h1 {
 
 .overlay {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 20px);
   background: rgba(2, 5, 15, 0.78);
   overflow-y: auto;
+}
+
+.overlay > * {
+  margin-top: auto;
+  margin-bottom: auto;
 }
 
 .panel {
@@ -998,10 +1005,11 @@ h1 {
 }
 
 .cards {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   width: 100%;
-  margin: 20px 0 12px;
+  margin: 16px 0 10px;
 }
 
 .upgrade-card {
@@ -1010,8 +1018,8 @@ h1 {
   flex-direction: column;
   align-items: center;
   min-width: 0;
-  min-height: 200px;
-  padding: 14px 10px 12px;
+  min-height: 168px;
+  padding: 11px 9px 10px;
   border: 1px solid var(--accent, var(--cyan));
   border-radius: 18px;
   background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), rgba(8, 12, 30, 0.96));
@@ -1065,10 +1073,32 @@ h1 {
 
 .card-desc {
   flex: 1;
-  margin-top: 7px;
+  margin-top: 6px;
   color: #b7c8e6;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.card-preview {
+  width: 100%;
+  margin-top: 7px;
+  padding: 5px 6px;
+  border: 1px solid rgba(66, 245, 255, 0.13);
+  border-radius: 8px;
+  background: rgba(66, 245, 255, 0.05);
+  color: #8feaff;
+  font-size: 10px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-preview span {
+  display: block;
+}
+
+.card-preview b {
+  color: #fff3bd;
+  font-weight: 700;
 }
 
 .card-pick {
@@ -1744,6 +1774,76 @@ h1 {
   grid-column: 1 / -1;
 }
 
+.pause-skills {
+  width: 100%;
+  text-align: left;
+}
+
+.pause-skills-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2px 0 6px;
+  color: #8ea4c6;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.pause-skills-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pause-skill {
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid rgba(120, 220, 255, 0.1);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.028);
+}
+
+.pause-skill-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.pause-skill-name {
+  overflow: hidden;
+  color: #e1f2ff;
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pause-skill-level {
+  flex: 0 0 auto;
+  color: var(--cyan);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.pause-skill-effect {
+  margin-top: 3px;
+  color: #8299bb;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.pause-skills-empty {
+  grid-column: 1 / -1;
+  padding: 9px;
+  color: #7386a6;
+  font-size: 10px;
+  text-align: center;
+}
+
 /* ---------- result upload ---------- */
 
 .result-submit {
@@ -1970,6 +2070,11 @@ h1 {
   font-size: 15px;
 }
 
+#pause,
+#upgrade {
+  z-index: 75;
+}
+
 /* ---------- toast ---------- */
 
 .toast {
@@ -1994,6 +2099,10 @@ h1 {
 .toast.show {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+.toast:not(.show) {
+  visibility: hidden;
 }
 
 /* ---------- motion preferences ---------- */
