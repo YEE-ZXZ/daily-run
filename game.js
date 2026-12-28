@@ -202,7 +202,7 @@
       id: 'gunner',
       name: '炮手',
       tag: '火力',
-      passive: '重炮',
+      passive: '重火力',
       desc: '伤害 +18%，子弹体积 +15%；射击间隔 +8%。',
       color: '#ff7a45',
       shape: 'gunner',
@@ -210,6 +210,50 @@
     }
   ];
   const CHARACTER_MAP = Object.fromEntries(CHARACTERS.map((character) => [character.id, character]));
+
+  const WEAPONS = [
+    {
+      id: 'pulse',
+      name: '脉冲枪',
+      tag: '均衡',
+      passive: '稳定弹道',
+      desc: '标准射速与伤害，没有额外偏向。',
+      color: '#42f5ff',
+      icon: 'pulse',
+      mods: {}
+    },
+    {
+      id: 'rapid',
+      name: '速射弩',
+      tag: '连射',
+      passive: '高频射击',
+      desc: '射击间隔 -18%，单发伤害 -8%；子弹体积 -10%。',
+      color: '#62ff9b',
+      icon: 'rapid',
+      mods: { fireIntervalMul: 0.82, damageMul: 0.92, bulletSizeMul: 0.90 }
+    },
+    {
+      id: 'scatter',
+      name: '破片霰弹',
+      tag: '近战',
+      passive: '侧向弹片',
+      desc: '额外发射两枚 65% 伤害的侧向弹；主弹伤害 -45%，射击间隔 +10%。',
+      color: '#ffd166',
+      icon: 'scatter',
+      mods: { spread: 1, damageMul: 0.55, fireIntervalMul: 1.10 }
+    },
+    {
+      id: 'heavy',
+      name: '重炮',
+      tag: '重击',
+      passive: '大质量弹',
+      desc: '伤害 +22%，子弹体积 +30%，射击间隔 +15%。',
+      color: '#ff7a45',
+      icon: 'heavy',
+      mods: { damageMul: 1.22, bulletSizeMul: 1.30, fireIntervalMul: 1.15 }
+    }
+  ];
+  const WEAPON_MAP = Object.fromEntries(WEAPONS.map((weapon) => [weapon.id, weapon]));
 
   const $ = (id) => document.getElementById(id);
   const canvas = $('game');
@@ -251,8 +295,12 @@
     characterBtn: $('characterBtn'),
     characterChipIcon: $('characterChipIcon'),
     characterChipName: $('characterChipName'),
+    weaponChipName: $('weaponChipName'),
     characters: $('characters'),
     characterList: $('characterList'),
+    weaponList: $('weaponList'),
+    loadoutCharactersTab: $('loadoutCharactersTab'),
+    loadoutWeaponsTab: $('loadoutWeaponsTab'),
     closeCharactersBtn: $('closeCharactersBtn'),
     charactersCloseBtn: $('charactersCloseBtn'),
     pauseStats: $('pauseStats'),
@@ -329,6 +377,7 @@
   let codexTab = 'upgrades';
   let uploadBusy = false;
   let homeMode = 'daily';
+  let loadoutTab = 'characters';
   let audioCtx = null;
   let masterGain = null;
   const lastSfx = {};
@@ -491,7 +540,7 @@
   function enemyThreatDamage(baseDamage) {
     if (!game) return baseDamage;
     let mult = game.affixEffects && game.affixEffects.enemyDamage ? game.affixEffects.enemyDamage : 1;
-    if (game.mode === 'endless') mult *= 1 + threatLevelAt(game.t) * 0.020;
+    if (game.mode === 'endless') mult *= 1 + threatLevelAt(game.t) * 0.016;
     return baseDamage * mult;
   }
 
@@ -513,6 +562,7 @@
       playerId: '',
       playerName: '',
       characterId: 'nova',
+      weaponId: 'pulse',
       settings: { muted: false, controlMode: '' }
     };
     try {
@@ -559,6 +609,24 @@
     if (mods.bulletSizeMul) p.bulletSize *= mods.bulletSizeMul;
     if (mods.dashCooldown) p.dashCooldown = mods.dashCooldown;
     p.hp = p.maxHp;
+  }
+
+  function currentWeapon() {
+    const id = save && save.weaponId;
+    return WEAPON_MAP[id] || WEAPONS[0];
+  }
+
+  function applyWeaponToPlayer(p) {
+    if (!p) return;
+    const weapon = currentWeapon();
+    const mods = weapon.mods || {};
+    p.weapon = weapon.id;
+    p.weaponName = weapon.name;
+    p.weaponColor = weapon.color;
+    if (mods.damageMul) p.damage *= mods.damageMul;
+    if (mods.fireIntervalMul) p.fireInterval *= mods.fireIntervalMul;
+    if (mods.bulletSizeMul) p.bulletSize *= mods.bulletSizeMul;
+    if (mods.spread) p.spread = Math.min(2, (p.spread || 0) + mods.spread);
   }
 
   function effectiveStreak(today) {
@@ -783,6 +851,9 @@
       characterName: '新星',
       characterColor: COLORS.cyan,
       characterShape: 'nova',
+      weapon: 'pulse',
+      weaponName: '脉冲枪',
+      weaponColor: COLORS.cyan,
       dashCooldown: DASH_COOLDOWN,
       fireInterval: 0.42,
       fireCd: 0,
@@ -943,16 +1014,16 @@
       const kind = endlessKind(t, rng);
       const threat = threatLevelAt(t);
       const baseInterval = Math.max(0.55, 1.25 - t * 0.0011);
-      const intensity = 1 + threat * 0.055;
-      const burstChance = Math.min(0.55, 0.04 + Math.min(0.22, t / 1800) + threat * 0.012);
+      const intensity = 1 + threat * 0.045;
+      const burstChance = Math.min(0.55, 0.04 + Math.min(0.22, t / 1800) + threat * 0.008);
       const burst = rng() < burstChance;
       let count = burst ? 2 : 1;
-      if (threat >= 12 && rng() < Math.min(0.18, (threat - 11) * 0.025)) count += 1;
+      if (threat >= 14 && rng() < Math.min(0.15, (threat - 13) * 0.020)) count += 1;
       for (let i = 0; i < count; i++) {
         const pos = randomEdge(rng);
         list.push({ t, kind, nx: pos.nx, ny: pos.ny });
       }
-      t += Math.max(0.32, baseInterval / intensity) * (0.86 + rng() * 0.28);
+      t += Math.max(0.36, baseInterval / intensity) * (0.86 + rng() * 0.28);
     }
     list.sort((a, b) => a.t - b.t);
     return list;
@@ -1197,6 +1268,7 @@
     syncControlBand();
     game.player = newPlayer();
     applyCharacterToPlayer(game.player);
+    applyWeaponToPlayer(game.player);
     applyAffixEffectsToPlayer(game.player);
     game.t = 0;
     game.kills = 0;
@@ -1257,12 +1329,14 @@
     el.homeEndless.textContent = fmtNum(endlessBest);
     el.homeStreak.textContent = String(effectiveStreak(today));
     const character = currentCharacter();
+    const weapon = currentWeapon();
     if (el.characterChipName) el.characterChipName.textContent = character.name;
+    if (el.weaponChipName) el.weaponChipName.textContent = weapon.name;
     if (el.characterChipIcon) {
       el.characterChipIcon.className = `character-icon ${character.shape}`;
       el.characterChipIcon.style.setProperty('--char-color', character.color);
     }
-    if (el.characterBtn) el.characterBtn.setAttribute('aria-label', `选择角色，当前 ${character.name}`);
+    if (el.characterBtn) el.characterBtn.setAttribute('aria-label', `选择角色和初始武器，当前 ${character.name}、${weapon.name}`);
 
     const modeButtons = {
       daily: el.modeDailyBtn,
@@ -1321,9 +1395,43 @@
     }).join('');
   }
 
+  function renderWeapons() {
+    if (!el.weaponList) return;
+    const selectedId = currentWeapon().id;
+    el.weaponList.innerHTML = WEAPONS.map((weapon) => {
+      const selected = weapon.id === selectedId;
+      return `<button class="character-card weapon-card${selected ? ' is-selected' : ''}" type="button" data-weapon="${escapeHtml(weapon.id)}" aria-pressed="${selected}">
+        <span class="weapon-icon ${escapeHtml(weapon.icon)}" style="--weapon-color:${escapeHtml(weapon.color)}"></span>
+        <span class="character-card-copy">
+          <span class="character-card-head"><strong>${escapeHtml(weapon.name)}</strong><em>${escapeHtml(weapon.tag)}</em></span>
+          <span class="character-card-passive">${escapeHtml(weapon.passive)}</span>
+          <span class="character-card-desc">${escapeHtml(weapon.desc)}</span>
+        </span>
+        <span class="character-card-check">${selected ? '已选' : ''}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function setLoadoutTab(tab) {
+    loadoutTab = tab === 'weapons' ? 'weapons' : 'characters';
+    const showWeapons = loadoutTab === 'weapons';
+    if (el.characterList) el.characterList.classList.toggle('hidden', showWeapons);
+    if (el.weaponList) el.weaponList.classList.toggle('hidden', !showWeapons);
+    if (el.loadoutCharactersTab) {
+      el.loadoutCharactersTab.classList.toggle('is-active', !showWeapons);
+      el.loadoutCharactersTab.setAttribute('aria-selected', String(!showWeapons));
+    }
+    if (el.loadoutWeaponsTab) {
+      el.loadoutWeaponsTab.classList.toggle('is-active', showWeapons);
+      el.loadoutWeaponsTab.setAttribute('aria-selected', String(showWeapons));
+    }
+  }
+
   function openCharacters() {
     if (!game || game.state !== 'home') return;
     renderCharacters();
+    renderWeapons();
+    setLoadoutTab(loadoutTab);
     el.characters.classList.remove('hidden');
     sfx('click');
   }
@@ -1341,6 +1449,18 @@
     updateHomeUI();
     renderCharacters();
     toast(`已选择角色：${character.name}`);
+    sfx('click');
+  }
+
+  function selectWeapon(id) {
+    if (!game || game.state !== 'home') return;
+    const weapon = WEAPON_MAP[id];
+    if (!weapon) return;
+    save.weaponId = weapon.id;
+    persist();
+    updateHomeUI();
+    renderWeapons();
+    toast(`已选择初始武器：${weapon.name}`);
     sfx('click');
   }
 
@@ -1746,6 +1866,7 @@
         vy: Math.sin(angle) * 640,
         r: 4 * p.bulletSize,
         dmg: p.damage * mult * (crit ? p.critMul : 1),
+        color: p.weaponColor || COLORS.cyan,
         crit,
         pierce: p.pierce,
         bounces: p.bounce,
@@ -2049,12 +2170,12 @@
   function enemyLimit() {
     if (!game) return MAX_ENEMIES;
     if (game.mode !== 'endless') return MAX_ENEMIES;
-    return MAX_ENEMIES + Math.min(12, Math.floor(threatLevelAt(game.t) * 1.5));
+    return MAX_ENEMIES + Math.min(8, Math.floor(threatLevelAt(game.t)));
   }
 
   function makeElite(enemy, threat) {
     if (threat < 2 || enemy.kind === 'spawnling') return;
-    if (Math.random() >= Math.min(0.12, (threat - 1) * 0.010)) return;
+    if (Math.random() >= Math.min(0.10, (threat - 1) * 0.008)) return;
     const roll = Math.random();
     if (roll < 0.36) {
       enemy.elite = 'swift';
@@ -2086,11 +2207,11 @@
     const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
     const affix = game.affixEffects || {};
     const hpMul = (1 + (0.85 * Math.min(game.t, 300)) / 120)
-      * (1 + threat * 0.12)
-      * (1 + late * 0.0012)
+      * (1 + threat * 0.10)
+      * (1 + late * 0.0008)
       * (affix.enemyHp || 1);
-    const speedMul = (1 + Math.min(0.35, threat * 0.010)) * (affix.enemySpeed || 1);
-    const contactMul = (1 + threat * 0.03 + late * 0.0005) * (affix.enemyDamage || 1);
+    const speedMul = (1 + Math.min(0.30, threat * 0.008)) * (affix.enemySpeed || 1);
+    const contactMul = (1 + threat * 0.025 + late * 0.00035) * (affix.enemyDamage || 1);
     const id = ++game.enemyIdCounter;
     const x = nx * W;
     const y = ny * H;
@@ -2429,12 +2550,12 @@
     const late = game.mode === 'endless' ? Math.max(0, game.t - 300) : 0;
     const affix = game.affixEffects || {};
     const kindHp = kind.id === 'armored' ? 1.18 : kind.id === 'summoner' ? 0.9 : kind.id === 'fan' ? 0.94 : 1;
-    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.08) * (1 + late * 0.0008) * (affix.enemyHp || 1) * kindHp;
+    const maxHp = 1300 * (1 + tier * 0.55) * (1 + threat * 0.06) * (1 + late * 0.0005) * (affix.enemyHp || 1) * kindHp;
     const radius = 38 + Math.min(8, tier * 1.5);
-    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.18, threat * 0.008)) * (affix.enemySpeed || 1);
-    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.03 + late * 0.0005) * (affix.enemyDamage || 1);
+    const baseSpeed = (28 + Math.min(12, tier * 2)) * (1 + Math.min(0.14, threat * 0.006)) * (affix.enemySpeed || 1);
+    const contact = (22 + Math.min(10, tier * 1.5)) * (1 + threat * 0.025 + late * 0.00035) * (affix.enemyDamage || 1);
     const ringFactor = kind.id === 'summoner' ? 0.68 : kind.id === 'fan' ? 0.72 : kind.id === 'armored' ? 0.85 : 1;
-    const ringCount = Math.max(8, Math.round((14 + Math.min(6, tier * 2) + Math.min(6, Math.floor(threat / 3))) * ringFactor));
+    const ringCount = Math.max(8, Math.round((14 + Math.min(6, tier * 2) + Math.min(4, Math.floor(threat / 4))) * ringFactor));
 
     for (const e of game.enemies) {
       if (!e.dead) {
@@ -2465,8 +2586,8 @@
       phase2: false,
       ringCd: 1.8,
       ringCount,
-      ringSpeed: 108 + Math.min(24, tier * 3) + Math.min(30, threat * 1.5),
-      dashSpeed: 330 * (1 + Math.min(0.18, threat * 0.008)),
+      ringSpeed: 108 + Math.min(24, tier * 3) + Math.min(22, threat * 1.0),
+      dashSpeed: 330 * (1 + Math.min(0.14, threat * 0.006)),
       chargeCd: 4.5,
       state: 'idle',
       windT: 0,
@@ -2568,7 +2689,7 @@
     if (b.kind === 'summoner') {
       b.summonCd -= dt;
       if (b.summonCd <= 0) {
-        b.summonCd = Math.max(5.5, 9.0 - Math.min(1.5, threat * 0.05) - Math.min(1.2, tier * 0.06));
+        b.summonCd = Math.max(6.5, 9.5 - Math.min(1.2, threat * 0.04) - Math.min(1.0, tier * 0.05));
         const adds = 2;
         const limit = enemyLimit();
         const types = b.phase2 ? ['chaser', 'charger', 'shooter'] : ['chaser', 'chaser', 'charger'];
@@ -2594,7 +2715,7 @@
     } else if (b.kind === 'fan') {
       b.fanCd -= dt;
       if (b.fanCd <= 0) {
-        b.fanCd = Math.max(2.6, 4.8 - Math.min(1.2, threat * 0.035) - Math.min(0.5, tier * 0.04));
+        b.fanCd = Math.max(3.0, 5.2 - Math.min(1.0, threat * 0.03) - Math.min(0.4, tier * 0.03));
         const aim = Math.atan2(dy, dx);
         const count = 5 + (b.phase2 ? 1 : 0);
         for (let i = 0; i < count; i++) {
@@ -2621,7 +2742,7 @@
           const a = offset + (i * Math.PI * 2) / count;
           fireEnemyBullet(b.x + Math.cos(a) * (b.r + 4), b.y + Math.sin(a) * (b.r + 4), a, speed, enemyThreatDamage(8));
         }
-        b.ringCd = (b.phase2 ? 2.3 : 2.9) * (1 - Math.min(0.18, threat * 0.008));
+        b.ringCd = (b.phase2 ? 2.3 : 2.9) * (1 - Math.min(0.12, threat * 0.006));
       }
     }
 
@@ -3189,6 +3310,7 @@
       affixNames: (game.affixes || []).map((affix) => affix.name),
       dateKey: date,
       characterName: game.player && game.player.characterName ? game.player.characterName : currentCharacter().name,
+      weaponName: game.player && game.player.weaponName ? game.player.weaponName : currentWeapon().name,
       runId: game.runId
     };
 
@@ -3234,7 +3356,7 @@
     const endless = result.mode === 'endless';
     const weekly = result.mode === 'weekly';
     const win = result.reason === 'win' && !endless;
-    const characterSuffix = result.characterName ? ` · 角色 ${result.characterName}` : '';
+    const characterSuffix = result.characterName ? ` · 角色 ${result.characterName}${result.weaponName ? ` · ${result.weaponName}` : ''}` : '';
 
     resetUploadUI();
     el.result.classList.toggle('is-win', win);
@@ -3602,6 +3724,7 @@
     const rows = [
       ['模式', modeName(game.mode)],
       ['角色', p.characterName || currentCharacter().name],
+      ['武器', p.weaponName || currentWeapon().name],
       ['时间', fmtTime(game.t)],
       ['击杀', fmtNum(game.kills)],
       ['等级', `Lv ${game.level}`],
@@ -4224,7 +4347,7 @@
     ctx.globalCompositeOperation = 'lighter';
     for (const b of game.bullets) {
       if (b.dead) continue;
-      const color = b.crit ? COLORS.yellow : COLORS.cyan;
+      const color = b.crit ? COLORS.yellow : (b.color || COLORS.cyan);
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.22;
       ctx.beginPath();
@@ -4468,6 +4591,12 @@
       const button = event.target && event.target.closest ? event.target.closest('[data-character]') : null;
       if (button) selectCharacter(button.dataset.character);
     });
+    el.weaponList.addEventListener('click', (event) => {
+      const button = event.target && event.target.closest ? event.target.closest('[data-weapon]') : null;
+      if (button) selectWeapon(button.dataset.weapon);
+    });
+    el.loadoutCharactersTab.addEventListener('click', () => setLoadoutTab('characters'));
+    el.loadoutWeaponsTab.addEventListener('click', () => setLoadoutTab('weapons'));
     el.helpCodexBtn.addEventListener('click', () => openCodex('upgrades'));
     el.pauseCodexBtn.addEventListener('click', () => openCodex('upgrades'));
     el.controlModeBtn.addEventListener('click', toggleControlMode);
@@ -4669,7 +4798,10 @@
       openCharacters,
       closeCharacters,
       selectCharacter,
+      selectWeapon,
+      setLoadoutTab,
       characters: CHARACTERS,
+      weapons: WEAPONS,
       openLeaderboard,
       closeLeaderboard,
       uploadScore,
