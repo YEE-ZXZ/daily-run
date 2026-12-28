@@ -2,17 +2,13 @@
   'use strict';
 
   const API_BASE = window.__COOP_API_BASE || 'https://daily-run-leaderboard.netlify.app/api/coop';
-  const FORCE_RELAY = window.__COOP_FORCE_RELAY === true;
-  // Public test relay (moonlightsturn); replace with a nearby/own TURN before real co-op gameplay.
   const ICE_SERVERS = [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-    { urls: 'turn:24.22.187.233:3478', username: 'piturn', credential: 'uno3rtc' },
-    { urls: 'turn:24.22.187.233:3478?transport=tcp', username: 'piturn', credential: 'uno3rtc' }
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
   ];
   const POLL_INTERVAL_MS = 1200;
   const CONNECTED_POLL_INTERVAL_MS = 3000;
   const PING_INTERVAL_MS = 1500;
-  const ICE_TIMEOUT_MS = 8000;
+  const ICE_TIMEOUT_MS = 4000;
   const PATH_INTERVAL_MS = 5000;
   const CODE_LENGTH = 5;
   const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/;
@@ -479,8 +475,7 @@
       const types = [local && local.candidateType, remote && remote.candidateType].filter(Boolean);
       if (!types.length) return;
       let label = '直连';
-      if (types.includes('relay')) label = 'TURN 中继';
-      else if (types.some((type) => type === 'srflx' || type === 'prflx')) label = '公网直连';
+      if (types.some((type) => type === 'srflx' || type === 'prflx')) label = '公网直连';
       else if (types.includes('host')) label = '局域网直连';
       state.pathLabel = label;
       updateConnectionStatus();
@@ -586,7 +581,7 @@
     stopPings();
     stopPathMonitor();
     if (state.active) {
-      setStatus('连接失败：已尝试直连和中继，请换网络或稍后重试。', 'error');
+      setStatus('直连失败：请确认双方连接同一个 WiFi 或热点；当前不支持跨网络连接。', 'error');
     }
   }
 
@@ -594,11 +589,7 @@
     if (typeof window.RTCPeerConnection !== 'function') {
       throw new Error('当前浏览器不支持 WebRTC');
     }
-    const pc = new RTCPeerConnection({
-      iceServers: ICE_SERVERS,
-      bundlePolicy: 'max-bundle',
-      iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all'
-    });
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: 'max-bundle' });
     pc.addEventListener('datachannel', (event) => attachChannel(event.channel));
     pc.addEventListener('connectionstatechange', () => handlePeerState(pc));
     pc.addEventListener('iceconnectionstatechange', () => handlePeerState(pc));
