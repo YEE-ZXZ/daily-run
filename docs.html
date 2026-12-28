@@ -262,7 +262,7 @@ a:hover { color: #a8fbff; }
         <span class="doc-mark">DR</span>
         <div>
           <strong>每日一局 · 文档</strong>
-          <small>v0.9.0 · 可离线阅读</small>
+          <small>v0.9.1 · 可离线阅读</small>
         </div>
       </div>
       <nav class="doc-tabs" aria-label="文档分类">
@@ -277,13 +277,13 @@ a:hover { color: #a8fbff; }
   <main class="doc-shell">
     <div class="doc-note">
       <span>本页不依赖外网资源，游戏目录里的 docs.html 可以直接双击打开；手机上宽表格可左右滑动。</span>
-      <span>版本 0.9.0 · 2026-12-28</span>
+      <span>版本 0.9.1 · 2026-12-28</span>
     </div>
 
     <section class="doc-panel active" data-tab-panel="guide">
       <div class="doc-body"><h1>每日一局 · 游戏文档</h1>
 <blockquote>
-<p>当前版本：0.9.0（2026-12-28）</p>
+<p>当前版本：0.9.1（2026-12-28）</p>
 <p>在线玩：<a href="https://yee-zxz.github.io/daily-run/">https://yee-zxz.github.io/daily-run/</a></p>
 <p>相关文档：<a href="#changelog">更新日志</a> · <a href="#roadmap">后续更新建议</a> · <a href="#guide">离线阅读版</a></p>
 </blockquote>
@@ -334,6 +334,7 @@ a:hover { color: #a8fbff; }
 <th>定位</th>
 <th>开局被动</th>
 <th>取舍</th>
+<th align="right">初始暴击</th>
 </tr>
 </thead>
 <tbody><tr>
@@ -341,26 +342,31 @@ a:hover { color: #a8fbff; }
 <td>均衡</td>
 <td>无额外偏向</td>
 <td>标准属性，适合第一次玩</td>
+<td align="right">10%</td>
 </tr>
 <tr>
 <td>游侠</td>
 <td>机动</td>
 <td>移速 +12%，闪避冷却 -0.8 秒</td>
 <td>最大生命 -10</td>
+<td align="right">12%</td>
 </tr>
 <tr>
 <td>铁卫</td>
 <td>承伤</td>
 <td>最大生命 +35，护甲 +10%</td>
 <td>移速 -6%</td>
+<td align="right">8%</td>
 </tr>
 <tr>
 <td>炮手</td>
 <td>火力</td>
 <td>伤害 +18%，子弹体积 +15%</td>
 <td>射击间隔 +8%</td>
+<td align="right">12%</td>
 </tr>
 </tbody></table></div>
+<p>每个角色开局自带暴击率，初始暴击倍率为 2.0x；因此即使前几级拿到「暴伤」，也不会完全无效。后续「弱点」每级再 +10%，共 5 级；以 12% 初始暴击的角色为例，最高到 62%。</p>
 <p><strong>初始武器</strong></p>
 <div class="table-wrap"><table>
 <thead>
@@ -946,6 +952,14 @@ a:hover { color: #a8fbff; }
 <blockquote>
 <p>早期版本按主要功能整理，不逐条列出小修补。</p>
 </blockquote>
+<h2>0.9.1 — 2026-12-28</h2>
+<h3>角色初始暴击</h3>
+<ul>
+<li>每个角色新增初始暴击率：新星 10%，游侠 12%，铁卫 8%，炮手 12%。</li>
+<li>初始暴击倍率仍为 2.0x；角色卡片、暂停统计和文档都会显示暴击率。</li>
+<li>这样开局拿到「暴伤」时不会完全无效；「弱点」升级仍每级 +10%。</li>
+<li>不改变其他数值、存档或排行榜数据。</li>
+</ul>
 <h2>0.9.0 — 2026-12-28</h2>
 <h3>初始武器与无尽后期</h3>
 <ul>
@@ -1086,6 +1100,7 @@ a:hover { color: #a8fbff; }
     <section class="doc-panel" data-tab-panel="roadmap">
       <div class="doc-body"><h1>后续更新建议</h1>
 <blockquote>
+<p>0.9.1 已为每个角色增加 8%～12% 初始暴击率，避免开局「暴伤」完全无效。</p>
 <p>0.9.0 已新增四种初始武器与角色自由组合，并继续降低无尽后期压力。</p>
 <p>0.8.0 已改回手机跟随触控，保留可选两指模式，并新增游侠 / 铁卫 / 炮手三个可玩角色。</p>
 <p>0.7.1 已回调无尽后期压力：威胁从 4:00 起，血量 / 碰撞 / 速度 / 刷怪 / 精英 / Boss 特殊攻击都减了一档。</p>
