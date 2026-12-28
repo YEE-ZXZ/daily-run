@@ -4530,6 +4530,11 @@
 
   function frame(now) {
     requestAnimationFrame(frame);
+    if (window.__coopLobbyOpen && game && game.state === 'home') {
+      last = now;
+      acc = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     bgTime += dt;
