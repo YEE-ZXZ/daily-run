@@ -588,6 +588,10 @@ h1 {
   color: var(--cyan);
 }
 
+.character-chip-sep {
+  color: #617697;
+}
+
 .character-chip:active {
   transform: scale(0.98);
 }
@@ -620,6 +624,43 @@ h1 {
 
 .character-icon.gunner {
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.weapon-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgba(120, 220, 255, 0.18);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.weapon-icon::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--weapon-color, var(--cyan));
+  box-shadow: 0 0 10px var(--weapon-color, var(--cyan));
+}
+
+.weapon-icon.rapid::after {
+  width: 8px;
+  height: 8px;
+  box-shadow: 8px 0 0 -1px var(--weapon-color, var(--cyan)), -8px 0 0 -1px var(--weapon-color, var(--cyan)), 0 0 8px var(--weapon-color, var(--cyan));
+}
+
+.weapon-icon.scatter::after {
+  width: 8px;
+  height: 8px;
+  box-shadow: -9px 6px 0 0 var(--weapon-color, var(--cyan)), 9px 6px 0 0 var(--weapon-color, var(--cyan)), 0 0 8px var(--weapon-color, var(--cyan));
+}
+
+.weapon-icon.heavy::after {
+  width: 17px;
+  height: 17px;
 }
 
 .mode-tabs {
@@ -1277,8 +1318,13 @@ h1 {
 
 .characters-panel > .lb-top,
 .characters-panel > .muted,
+.characters-panel > .lb-tabs,
 .characters-panel > .btn {
   flex-shrink: 0;
+}
+
+.loadout-tabs {
+  grid-template-columns: 1fr 1fr;
 }
 
 .characters-panel > .muted {
@@ -1325,6 +1371,10 @@ h1 {
 .character-card > .character-icon {
   width: 34px;
   height: 34px;
+  margin-top: 2px;
+}
+
+.weapon-card > .weapon-icon {
   margin-top: 2px;
 }
 
