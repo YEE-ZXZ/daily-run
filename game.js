@@ -18,6 +18,8 @@
   const JOY_RADIUS = 44;
   const PLAYER_BASE_SPEED = 270;
   const ENDLESS_CHUNK = 600;
+  const ENDLESS_XP_MULT = 0.9;
+  const ENDLESS_BUFF_INTERVAL = 90;
   const LEADERBOARD_API = 'https://daily-run-leaderboard.netlify.app/api/leaderboard';
   const LEADERBOARD_NAME_MAX = 12;
   const XP_TO_NEXT = [0, 6, 10, 14, 18, 23, 28, 34, 40, 47, 55, 64, 74, 85, 97, 110, 124, 139, 155, 172];
@@ -55,9 +57,17 @@
     { id: 'xpGain', name: '汲取', icon: '✧', color: '#b6ffda', max: 4, desc: '经验获取 +20%' },
     { id: 'giant', name: '巨弹', icon: '⬤', color: '#ffb86b', max: 3, desc: '子弹体积 +25%，伤害 +8%' },
     { id: 'spread', name: '散射', icon: '✳', color: '#ff9de2', max: 2, desc: '额外发射 2 发散射子弹（65% 伤害）' },
+    { id: 'armorPen', name: '破甲', icon: '⛏', color: '#ffb84d', max: 2, desc: '子弹无视敌人 25% 护甲' },
+    { id: 'thorns', name: '荆棘', icon: '✹', color: '#ff8a5c', max: 3, desc: '受击时对周围敌人造成反伤' },
+    { id: 'recycle', name: '弹仓回收', icon: '↻', color: '#4be3ff', max: 3, desc: '击杀有 12% 概率立即重置射击' },
+    { id: 'execute', name: '处决', icon: '⚔', color: '#ff5d7a', max: 3, desc: '对生命低于 35% 的敌人伤害 +15%' },
+    { id: 'luck', name: '幸运', icon: '☘', color: '#62ff9b', max: 3, desc: '道具掉落率 +20%，经验获取 +10%' },
+    { id: 'chain', name: '连锁闪电', icon: 'ϟ', color: '#ffe066', max: 3, desc: '命中时概率电击附近敌人' },
     { id: 'loot', name: '寻宝雷达', icon: '❖', color: '#ffe066', max: 4, endlessOnly: true, desc: '道具掉落率 +40%，拾取范围 +15%' },
     { id: 'overclock', name: '超频核心', icon: 'ϟ', color: '#ffb84d', max: Infinity, endlessOnly: true, desc: '伤害 +5%，射击间隔 -2%（无限叠加）' },
-    { id: 'bio', name: '生命回路', icon: '♻', color: '#63ff8b', max: Infinity, endlessOnly: true, desc: '最大生命 +8，每秒回复 +0.1（无限叠加）' }
+    { id: 'bio', name: '生命回路', icon: '♻', color: '#63ff8b', max: Infinity, endlessOnly: true, desc: '最大生命 +8，每秒回复 +0.1（无限叠加）' },
+    { id: 'echo', name: '无尽回响', icon: '◌', color: '#b388ff', max: Infinity, endlessOnly: true, desc: '每 5 次击杀触发一次回响爆炸（无限叠加）' },
+    { id: 'resonance', name: '星域共鸣', icon: '✦', color: '#ff9de2', max: Infinity, endlessOnly: true, desc: '暴击率 +3%，暴击伤害 +20%（无限叠加）' }
   ];
 
   const ITEMS = {
@@ -69,11 +79,128 @@
 
   const FALLBACKS = [
     { id: 'heal', name: '应急补给', icon: '✚', color: '#63ff8b', desc: '立即回复 40 生命', fallback: true },
-    { id: 'bonus', name: '战利品', icon: '◆', color: '#ffd166', desc: '立即获得 300 分', fallback: true }
+    { id: 'bonus', name: '战利品', icon: '◆', color: '#ffd166', desc: '立即获得 300 分', fallback: true },
+    { id: 'healSmall', name: '小急救', icon: '✚', color: '#63ff8b', desc: '立即回复 20 生命', fallback: true },
+    { id: 'bonusSmall', name: '小战利品', icon: '◆', color: '#ffd166', desc: '立即获得 150 分', fallback: true }
   ];
 
   const UPGRADE_MAP = {};
   for (const u of [...UPGRADES, ...FALLBACKS]) UPGRADE_MAP[u.id] = u;
+
+  const UPGRADE_PREVIEW_FIELDS = {
+    damage: [['子弹伤害', (p) => Math.round(p.damage)]],
+    rate: [['射击间隔', (p) => `${p.fireInterval.toFixed(2)}s`]],
+    multi: [['子弹数', (p) => p.multishot]],
+    pierce: [['穿透', (p) => p.pierce]],
+    crit: [['暴击率', (p) => `${Math.round(p.crit * 100)}%`]],
+    vitality: [['生命上限', (p) => Math.round(p.maxHp)]],
+    speed: [['移速', (p) => Math.round(p.speed)]],
+    magnet: [['拾取范围', (p) => Math.round(p.pickup)]],
+    regen: [['每秒回复', (p) => p.regen.toFixed(1)]],
+    nova: [['冲击波', (p) => (p.nova ? `${p.nova}级` : '无')]],
+    frost: [['减速', (p) => (p.frost ? `${Math.min(3, p.frost) * 16}%` : '无')]],
+    lifesteal: [['击杀回复', (p) => p.lifesteal]],
+    bounce: [['反弹', (p) => p.bounce]],
+    homing: [['追踪', (p) => p.homing]],
+    shield: [
+      ['护盾上限', (p) => p.shieldMax],
+      ['充能', (p) => (p.shieldMax ? `${p.shieldRecharge}s` : '—')]
+    ],
+    explode: [['击杀爆炸', (p) => (p.explode ? `${p.explode}级` : '无')]],
+    armor: [['护甲', (p) => `${Math.round((p.armor || 0) * 100)}%`]],
+    critdmg: [['暴击伤害', (p) => `${Math.round((p.critMul || 2) * 100)}%`]],
+    xpGain: [['经验获取', (p) => `${Math.round((p.xpGain || 1) * 100)}%`]],
+    giant: [
+      ['子弹体积', (p) => `${Math.round((p.bulletSize || 1) * 100)}%`],
+      ['子弹伤害', (p) => Math.round(p.damage)]
+    ],
+    spread: [['散射', (p) => p.spread]],
+    armorPen: [['破甲', (p) => `${Math.round((p.armorPen || 0) * 100)}%`]],
+    thorns: [['反伤', (p) => (p.thorns ? `${10 + p.thorns * 6}` : '无')]],
+    recycle: [['重置概率', (p) => `${Math.round((p.recycle || 0) * 100)}%`]],
+    execute: [['处决增伤', (p) => `${Math.round((p.execute || 0) * 100)}%`]],
+    luck: [
+      ['掉落率', (p) => `${Math.round((p.loot || 0) * 100)}%`],
+      ['经验获取', (p) => `${Math.round((p.xpGain || 1) * 100)}%`]
+    ],
+    chain: [
+      ['连锁概率', (p) => (p.chain ? `${Math.round((0.15 + p.chain * 0.1) * 100)}%` : '无')],
+      ['连锁伤害', (p) => (p.chain ? `${Math.round((0.35 + p.chain * 0.1) * 100)}%` : '—')]
+    ],
+    loot: [
+      ['掉落率', (p) => `${Math.round((p.loot || 0) * 100)}%`],
+      ['拾取范围', (p) => Math.round(p.pickup)]
+    ],
+    overclock: [
+      ['子弹伤害', (p) => Math.round(p.damage)],
+      ['射击间隔', (p) => `${p.fireInterval.toFixed(2)}s`]
+    ],
+    bio: [
+      ['生命上限', (p) => Math.round(p.maxHp)],
+      ['每秒回复', (p) => p.regen.toFixed(1)]
+    ],
+    echo: [
+      ['回响等级', (p) => (p.echo ? `${p.echo}级` : '无')],
+      ['爆炸伤害', (p) => (p.echo ? `${12 + p.echo * 7}` : '无')]
+    ],
+    resonance: [
+      ['暴击率', (p) => `${Math.round((p.crit || 0) * 100)}%`],
+      ['暴击伤害', (p) => `${Math.round((p.critMul || 2) * 100)}%`]
+    ],
+    heal: [['当前生命', (p) => `${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}`]],
+    healSmall: [['当前生命', (p) => `${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}`]]
+  };
+
+  const ENDLESS_BUFFS = [
+    {
+      id: 'firepower', name: '火力', icon: '✦', color: '#ff5d7a', desc: '伤害 +15%',
+      apply(p) { p.damage *= 1.15; return { damage: 1.15 }; },
+      remove(p, data) { p.damage /= data.damage; }
+    },
+    {
+      id: 'rapid', name: '急射', icon: '»', color: '#4be3ff', desc: '射速 +15%',
+      apply(p) { p.fireInterval /= 1.15; return { rate: 1.15 }; },
+      remove(p, data) { p.fireInterval *= data.rate; }
+    },
+    {
+      id: 'mobility', name: '疾走', icon: '➜', color: '#5cffc4', desc: '移速 +12%',
+      apply(p) { p.speed *= 1.12; return { speed: 1.12 }; },
+      remove(p, data) { p.speed /= data.speed; }
+    },
+    {
+      id: 'vitality', name: '强韧', icon: '♥', color: '#ff7ea8', desc: '最大生命 +30',
+      apply(p) { p.maxHp += 30; p.hp = Math.min(p.maxHp, p.hp + 30); return { maxHp: 30 }; },
+      remove(p, data) { p.maxHp = Math.max(1, p.maxHp - data.maxHp); p.hp = Math.min(p.hp, p.maxHp); }
+    },
+    {
+      id: 'crit', name: '锐利', icon: '✹', color: '#ff4d6d', desc: '暴击率 +8%',
+      apply(p) {
+        const before = p.crit || 0;
+        p.crit = Math.min(0.75, before + 0.08);
+        return { crit: p.crit - before };
+      },
+      remove(p, data) { p.crit = Math.max(0, (p.crit || 0) - data.crit); }
+    },
+    {
+      id: 'xp', name: '汲取', icon: '✧', color: '#b6ffda', desc: '经验获取 +20%',
+      apply(p) { p.xpGain = (p.xpGain || 1) * 1.2; return { xpGain: 1.2 }; },
+      remove(p, data) { p.xpGain = (p.xpGain || 1) / data.xpGain; }
+    },
+    {
+      id: 'magnet', name: '磁力', icon: '◎', color: '#42f5ff', desc: '拾取范围 +40%',
+      apply(p) { p.pickup *= 1.4; return { pickup: 1.4 }; },
+      remove(p, data) { p.pickup /= data.pickup; }
+    },
+    {
+      id: 'armor', name: '护甲', icon: '⬢', color: '#9fb4ff', desc: '减伤 +8%',
+      apply(p) {
+        const before = p.armor || 0;
+        p.armor = Math.min(0.6, before + 0.08);
+        return { armor: p.armor - before };
+      },
+      remove(p, data) { p.armor = Math.max(0, (p.armor || 0) - data.armor); }
+    }
+  ];
 
   const AFFIXES = [
     { id: 'swift', name: '疾风', color: '#5cffc4', desc: '敌人移速 +15%，经验获取 +20%', enemySpeed: 1.15, xpGain: 1.2 },
@@ -172,18 +299,19 @@
       id: 'nova',
       name: '新星',
       tag: '均衡',
-      passive: '标准属性',
-      desc: '没有额外偏向，初始暴击率 10%；适合第一次玩。',
+      passive: '星爆',
+      desc: '标准属性，初始暴击率 10%；开局自带 1 级新星冲击波，适合熟悉节奏。',
       color: '#42f5ff',
       shape: 'nova',
-      mods: { crit: 0.10 }
+      mods: { crit: 0.10 },
+      startingUpgrades: { nova: 1 }
     },
     {
       id: 'ranger',
       name: '游侠',
       tag: '机动',
-      passive: '轻装疾行',
-      desc: '移速 +12%，闪避冷却 -0.8 秒，初始暴击率 12%；最大生命 -10。',
+      passive: '疾影',
+      desc: '移速 +12%，闪避冷却 -0.8 秒；闪避后 2 秒射速 +25%、移速 +15%；初始暴击率 12%，生命 -10。',
       color: '#62ff9b',
       shape: 'ranger',
       mods: { speedMul: 1.12, dashCooldown: 2.4, maxHpFlat: -10, crit: 0.12 }
@@ -192,21 +320,23 @@
       id: 'bulwark',
       name: '铁卫',
       tag: '承伤',
-      passive: '重装护甲',
-      desc: '最大生命 +35，护甲 +10%，初始暴击率 8%；移速 -6%。',
+      passive: '壁垒',
+      desc: '最大生命 +35，护甲 +10%，开局自带 1 级护盾；移速 -6%，初始暴击率 8%。',
       color: '#ffd166',
       shape: 'bulwark',
-      mods: { maxHpFlat: 35, armor: 0.10, speedMul: 0.94, crit: 0.08 }
+      mods: { maxHpFlat: 35, armor: 0.10, speedMul: 0.94, crit: 0.08 },
+      startingUpgrades: { shield: 1 }
     },
     {
       id: 'gunner',
       name: '炮手',
       tag: '火力',
-      passive: '重火力',
-      desc: '伤害 +18%，子弹体积 +15%，初始暴击率 12%；射击间隔 +8%。',
+      passive: '重炮',
+      desc: '伤害 +18%，子弹体积 +15%，开局自带 1 级爆裂；射击间隔 +8%，初始暴击率 12%。',
       color: '#ff7a45',
       shape: 'gunner',
-      mods: { damageMul: 1.18, bulletSizeMul: 1.15, fireIntervalMul: 1.08, crit: 0.12 }
+      mods: { damageMul: 1.18, bulletSizeMul: 1.15, fireIntervalMul: 1.08, crit: 0.12 },
+      startingUpgrades: { explode: 1 }
     }
   ];
   const CHARACTER_MAP = Object.fromEntries(CHARACTERS.map((character) => [character.id, character]));
@@ -304,6 +434,8 @@
     closeCharactersBtn: $('closeCharactersBtn'),
     charactersCloseBtn: $('charactersCloseBtn'),
     pauseStats: $('pauseStats'),
+    pauseSkills: $('pauseSkills'),
+    pauseSkillCount: $('pauseSkillCount'),
     pauseCodexBtn: $('pauseCodexBtn'),
     dashBtn: $('dashBtn'),
     dashCdText: $('dashCdText'),
@@ -527,9 +659,14 @@
   }
 
   function xpToNext(level) {
-    if (level < XP_TO_NEXT.length) return XP_TO_NEXT[level];
-    const over = level - (XP_TO_NEXT.length - 1);
-    return Math.round(172 + over * 18 + (over * (over - 1)) / 2);
+    let need;
+    if (level < XP_TO_NEXT.length) need = XP_TO_NEXT[level];
+    else {
+      const over = level - (XP_TO_NEXT.length - 1);
+      need = Math.round(172 + over * 18 + (over * (over - 1)) / 2);
+    }
+    if (game && game.mode === 'endless') need = Math.max(1, Math.round(need * ENDLESS_XP_MULT));
+    return need;
   }
 
   function threatLevelAt(t) {
@@ -809,6 +946,9 @@
       pending: 0,
       upgrades: {},
       evolutions: {},
+      endlessBuff: null,
+      endlessBuffT: 0,
+      endlessBuffData: null,
       affixes: [],
       affixEffects: affixEffectsFor([]),
       weekKey: '',
@@ -885,6 +1025,14 @@
       xpGain: 1,
       bulletSize: 1,
       spread: 0,
+      armorPen: 0,
+      thorns: 0,
+      recycle: 0,
+      execute: 0,
+      chain: 0,
+      echo: 0,
+      echoKills: 0,
+      rangerT: 0,
       loot: 0,
       rapidT: 0,
       invuln: 0,
@@ -1039,17 +1187,15 @@
       pool[i] = pool[j];
       pool[j] = tmp;
     }
-    const ids = pool.slice(0, 2).map((u) => u.id);
+    const ids = pool.slice(0, 4).map((u) => u.id);
     for (const f of FALLBACKS) {
-      if (ids.length < 2) ids.push(f.id);
+      if (ids.length < 4) ids.push(f.id);
     }
     return ids;
   }
 
-  function applyUpgrade(id) {
-    const p = game.player;
+  function applyUpgradeEffect(p, id) {
     if (!p) return;
-
     switch (id) {
       case 'damage':
         p.damage *= 1.25;
@@ -1121,6 +1267,25 @@
       case 'spread':
         p.spread = Math.min(2, (p.spread || 0) + 1);
         break;
+      case 'armorPen':
+        p.armorPen = Math.min(0.5, (p.armorPen || 0) + 0.25);
+        break;
+      case 'thorns':
+        p.thorns = (p.thorns || 0) + 1;
+        break;
+      case 'recycle':
+        p.recycle = Math.min(0.36, (p.recycle || 0) + 0.12);
+        break;
+      case 'execute':
+        p.execute = Math.min(0.45, (p.execute || 0) + 0.15);
+        break;
+      case 'luck':
+        p.loot = (p.loot || 0) + 0.2;
+        p.xpGain = (p.xpGain || 1) * 1.1;
+        break;
+      case 'chain':
+        p.chain = (p.chain || 0) + 1;
+        break;
       case 'loot':
         p.loot = (p.loot || 0) + 0.4;
         p.pickup *= 1.15;
@@ -1134,16 +1299,91 @@
         p.hp = Math.min(p.maxHp, p.hp + 8);
         p.regen = (p.regen || 0) + 0.1;
         break;
+      case 'echo':
+        p.echo = (p.echo || 0) + 1;
+        break;
+      case 'resonance':
+        p.crit = Math.min(0.75, (p.crit || 0) + 0.03);
+        p.critMul = (p.critMul || 2) + 0.2;
+        break;
       case 'heal':
         p.hp = Math.min(p.maxHp, p.hp + 40);
+        break;
+      case 'healSmall':
+        p.hp = Math.min(p.maxHp, p.hp + 20);
         break;
       case 'bonus':
         game.bonus += 300;
         break;
+      case 'bonusSmall':
+        game.bonus += 150;
+        break;
       default:
         break;
     }
+  }
+
+  function applyUpgrade(id) {
+    const p = game.player;
+    if (!p) return;
+    applyUpgradeEffect(p, id);
     checkEvolutions();
+  }
+
+  function previewUpgrade(id) {
+    if (!game || !game.player) return [];
+    if (id === 'bonus' || id === 'bonusSmall') {
+      const gain = id === 'bonus' ? 300 : 150;
+      return [`分数 ${fmtNum(computeScore(0))} → ${fmtNum(computeScore(0) + gain)}`];
+    }
+    const p = game.player;
+    const fields = UPGRADE_PREVIEW_FIELDS[id];
+    if (!fields) return [];
+    const copy = JSON.parse(JSON.stringify(p));
+    applyUpgradeEffect(copy, id);
+    return fields.map(([label, getter]) => `${label} ${getter(p)} → ${getter(copy)}`);
+  }
+
+  function currentUpgradeEffect(id) {
+    if (!game || !game.player) return '';
+    const fields = UPGRADE_PREVIEW_FIELDS[id];
+    if (!fields) return (getUpgradeDef(id) && getUpgradeDef(id).desc) || '';
+    return fields.map(([label, getter]) => `${label} ${getter(game.player)}`).join(' · ');
+  }
+
+  function applyEndlessBuff(id, silent) {
+    if (!game || !game.player) return;
+    const def = ENDLESS_BUFFS.find((buff) => buff.id === id);
+    if (!def) return;
+    if (game.endlessBuff && game.endlessBuffData) {
+      const old = ENDLESS_BUFFS.find((buff) => buff.id === game.endlessBuff);
+      if (old && old.remove) old.remove(game.player, game.endlessBuffData);
+    }
+    game.endlessBuff = id;
+    game.endlessBuffData = def.apply(game.player) || {};
+    game.endlessBuffT = ENDLESS_BUFF_INTERVAL;
+    if (!silent) {
+      toast(`星域祝福：${def.name} · ${def.desc}`);
+      sfx('pick');
+    }
+  }
+
+  function rotateEndlessBuff() {
+    if (!game || !game.player) return;
+    const pool = ENDLESS_BUFFS.filter((buff) => buff.id !== game.endlessBuff);
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    if (next) applyEndlessBuff(next.id, false);
+  }
+
+  function clearEndlessBuff() {
+    if (!game) return;
+    if (game.endlessBuff && game.endlessBuffData) {
+      const old = ENDLESS_BUFFS.find((buff) => buff.id === game.endlessBuff);
+      if (old && old.remove) old.remove(game.player, game.endlessBuffData);
+    }
+    game.endlessBuff = null;
+    game.endlessBuffData = null;
+    game.endlessBuffT = 0;
   }
 
   function checkEvolutions() {
@@ -1201,8 +1441,11 @@
       if (game.mode === 'endless') {
         const threat = threatLevelAt(game.t);
         if (threat > 0) badges.push(`威胁 Lv ${threat}`);
+        const buff = ENDLESS_BUFFS.find((item) => item.id === game.endlessBuff);
+        if (buff) badges.push(`${buff.name} ${Math.ceil(game.endlessBuffT)}s`);
       }
       if (p && p.rapidT > 0) badges.push(`超频 ${p.rapidT.toFixed(1)}s`);
+      if (p && p.rangerT > 0) badges.push(`疾影 ${p.rangerT.toFixed(1)}s`);
       if (badges.length) {
         el.buffText.textContent = badges.join(' · ');
         el.buffText.classList.remove('hidden');
@@ -1271,13 +1514,21 @@
     applyCharacterToPlayer(game.player);
     applyWeaponToPlayer(game.player);
     applyAffixEffectsToPlayer(game.player);
+    const startingUpgrades = currentCharacter().startingUpgrades || {};
+    for (const [id, level] of Object.entries(startingUpgrades)) {
+      game.upgrades[id] = level;
+      applyUpgradeEffect(game.player, id);
+    }
+    checkEvolutions();
+    if (runMode === 'endless') {
+      const firstBuff = ENDLESS_BUFFS[Math.floor(Math.random() * ENDLESS_BUFFS.length)];
+      applyEndlessBuff(firstBuff.id, true);
+    }
     game.t = 0;
     game.kills = 0;
     game.level = 1;
     game.xp = 0;
     game.pending = 0;
-    game.upgrades = {};
-    game.evolutions = {};
     game.bonus = 0;
     game.aimAngle = -Math.PI / 2;
 
@@ -1295,6 +1546,10 @@
     el.bossBar.classList.add('hidden');
     el.toast.classList.remove('show');
     updateHUD();
+    if (runMode === 'endless' && game.endlessBuff) {
+      const buff = ENDLESS_BUFFS.find((item) => item.id === game.endlessBuff);
+      if (buff) toast(`星域祝福：${buff.name} · ${buff.desc}`);
+    }
     sfx('start');
   }
 
@@ -1364,7 +1619,7 @@
       el.modeTitle.textContent = '无尽模式';
       el.modeBadge.textContent = '无上限';
       el.modeDesc.textContent = '没有时间上限 · 等级不封顶';
-      el.modeAffix.textContent = '4:00 后威胁升级 · 掉落道具 · Boss 越打越强';
+      el.modeAffix.textContent = '4:00 后威胁升级 · 星域祝福每 90 秒轮换 · Boss 越打越强';
       el.modeBestLabel.textContent = '无尽最高';
       el.modeBest.textContent = fmtNum(endlessBest);
       el.startBtn.textContent = endlessBest > 0 ? '再玩一次' : '开始无尽模式';
@@ -1521,6 +1776,7 @@
     resetJoystick();
     game.shake = 0;
     game.flash = 0;
+    if (el.toast) el.toast.classList.remove('show');
     updatePauseStats();
     el.pause.classList.remove('hidden');
     if (el.dashBtn) el.dashBtn.classList.add('hidden');
@@ -1564,9 +1820,10 @@
     game.upgradeOptions = options;
     game.state = 'upgrade';
     resetJoystick();
+    if (el.toast) el.toast.classList.remove('show');
 
     el.upgradeTitle.textContent = `升级 · Lv ${offerLevel}`;
-    el.upgradeSub.textContent = '选择一项强化，立刻生效';
+    el.upgradeSub.textContent = '四选一 · 选前选后数值都会显示';
     el.upgradeCards.innerHTML = '';
 
     options.forEach((id, index) => {
@@ -1575,16 +1832,21 @@
       const owned = game.upgrades[id] || 0;
       const maxLabel = Number.isFinite(def.max) ? def.max : '∞';
       const scopeLabel = def.endlessOnly ? '无尽 · ' : '';
+      const preview = previewUpgrade(id);
+      const previewHtml = preview.length
+        ? `<div class="card-preview">${preview.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}</div>`
+        : '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'upgrade-card';
       btn.style.setProperty('--accent', def.color || COLORS.cyan);
-      btn.setAttribute('aria-label', `${def.name}：${def.desc}`);
+      btn.setAttribute('aria-label', `${def.name}：${def.desc}${preview.length ? `；${preview.join('；')}` : ''}`);
       btn.innerHTML = `
         <div class="card-top">${def.fallback ? '<span>即时补给</span>' : `<span>${scopeLabel}Lv ${owned + 1} / ${maxLabel}</span>`}</div>
         <div class="card-icon">${def.icon}</div>
         <div class="card-name">${def.name}</div>
         <div class="card-desc">${def.desc}</div>
+        ${previewHtml}
         <div class="card-pick">选择 ${index + 1}</div>
       `;
       btn.addEventListener('click', () => chooseUpgrade(index));
@@ -1874,6 +2136,7 @@
         homing: p.homing,
         life: 1.2,
         hit: new Set(),
+        chainUsed: false,
         dead: false
       });
     };
@@ -1991,6 +2254,7 @@
     p.dashT = DASH_TIME;
     p.dashCd = p.dashCooldown || DASH_COOLDOWN;
     p.invuln = Math.max(p.invuln, 0.24);
+    if (p.character === 'ranger') p.rangerT = 2;
     game.shockwaves.push({
       x: p.x,
       y: p.y,
@@ -2011,7 +2275,12 @@
 
     p.invuln = Math.max(0, p.invuln - dt);
     p.rapidT = Math.max(0, (p.rapidT || 0) - dt);
+    p.rangerT = Math.max(0, (p.rangerT || 0) - dt);
     p.dashCd = Math.max(0, (p.dashCd || 0) - dt);
+    if (game.mode === 'endless' && game.endlessBuff) {
+      game.endlessBuffT -= dt;
+      if (game.endlessBuffT <= 0) rotateEndlessBuff();
+    }
     if (p.regen > 0 && p.hp > 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
     }
@@ -2064,8 +2333,9 @@
       p.x = clamp(p.x + p.dashVx * dt, p.r + 8, W - p.r - 8);
       p.y = clamp(p.y + p.dashVy * dt, top, H - p.r - 10);
     } else {
-      p.x = clamp(p.x + ix * p.speed * dt, p.r + 8, W - p.r - 8);
-      p.y = clamp(p.y + iy * p.speed * dt, top, H - p.r - 10);
+      const moveSpeed = p.speed * (p.rangerT > 0 ? 1.15 : 1);
+      p.x = clamp(p.x + ix * moveSpeed * dt, p.r + 8, W - p.r - 8);
+      p.y = clamp(p.y + iy * moveSpeed * dt, top, H - p.r - 10);
     }
 
     p.trail.unshift({ x: p.x, y: p.y });
@@ -2079,7 +2349,7 @@
     p.fireCd -= dt;
     if (p.fireCd <= 0 && target) {
       fire(target);
-      const interval = p.fireInterval * (p.rapidT > 0 ? 0.5 : 1);
+      const interval = p.fireInterval * (p.rapidT > 0 ? 0.5 : 1) * (p.rangerT > 0 ? 0.8 : 1);
       p.fireCd = Math.max(0.05, interval);
     } else if (p.fireCd < 0) {
       p.fireCd = 0;
@@ -2116,12 +2386,14 @@
         width: 3
       });
       if (game.evolutions.shieldburst) shieldBurst(p);
+      triggerThorns(p);
       sfx('shield');
       return;
     }
 
     amount *= Math.max(0.2, 1 - (p.armor || 0));
     p.hp -= amount;
+    triggerThorns(p);
     p.invuln = 0.78;
     game.flash = Math.max(game.flash, 0.26);
     game.shake = Math.max(game.shake, 8);
@@ -2136,6 +2408,77 @@
       game.shake = Math.max(game.shake, 16);
       endRun('dead');
     }
+  }
+
+  function damageAreaAt(x, y, radius, dmg, color, source) {
+    for (const enemy of [...game.enemies]) {
+      if (enemy.dead) continue;
+      if (Math.hypot(enemy.x - x, enemy.y - y) < radius + enemy.r) {
+        damageEnemy(enemy, dmg, false, source || 'explosion');
+      }
+    }
+    const boss = game.boss;
+    if (boss && boss.hp > 0 && Math.hypot(boss.x - x, boss.y - y) < radius + boss.r) {
+      damageBoss(dmg, false);
+    }
+    game.shockwaves.push({
+      x,
+      y,
+      r: 10,
+      maxR: radius,
+      life: 0.35,
+      maxLife: 0.35,
+      color,
+      width: 3
+    });
+  }
+
+  function triggerThorns(p) {
+    if (!p || !p.thorns) return;
+    const dmg = 10 + p.thorns * 6;
+    damageAreaAt(p.x, p.y, 75 + p.thorns * 6, dmg, '#ff8a5c', 'thorns');
+    sfx('hurt');
+  }
+
+  function triggerEcho(p, x, y) {
+    if (!p || !p.echo) return;
+    const radius = 50 + p.echo * 8;
+    const dmg = 12 + p.echo * 7;
+    damageAreaAt(x, y, radius, dmg, '#b388ff', 'explosion');
+    sfx('bomb');
+  }
+
+  function triggerChain(bullet, origin) {
+    const p = game.player;
+    if (!p || !p.chain || !bullet || bullet.chainUsed) return;
+    bullet.chainUsed = true;
+    if (Math.random() >= 0.15 + p.chain * 0.1) return;
+    let target = null;
+    let best = 160 * 160;
+    for (const enemy of game.enemies) {
+      if (enemy.dead || enemy === origin) continue;
+      const dx = enemy.x - bullet.x;
+      const dy = enemy.y - bullet.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        target = enemy;
+      }
+    }
+    if (!target) return;
+    const dmg = bullet.dmg * (0.35 + p.chain * 0.1);
+    damageEnemy(target, dmg, false, 'chain');
+    game.shockwaves.push({
+      x: target.x,
+      y: target.y,
+      r: 8,
+      maxR: 45,
+      life: 0.22,
+      maxLife: 0.22,
+      color: '#ffe066',
+      width: 2
+    });
+    sfx('nova');
   }
 
   function shieldBurst(p) {
@@ -2425,11 +2768,12 @@
 
   function damageEnemy(e, dmg, crit, source) {
     if (!e || e.dead) return;
-    if (e.armor) dmg *= 1 - e.armor;
+    const p = game.player;
+    if (p && p.execute && e.maxHp > 0 && e.hp / e.maxHp <= 0.35) dmg *= 1 + p.execute;
+    if (e.armor) dmg *= 1 - e.armor * (1 - ((p && p.armorPen) || 0));
     e.hp -= dmg;
     e.flash = 0.08;
 
-    const p = game.player;
     if (p && p.frost > 0) {
       e.slowT = 2;
       e.slowMul = Math.min(e.slowMul || 1, 1 - 0.16 * Math.min(3, p.frost));
@@ -2481,6 +2825,16 @@
     }
     if (p && game.evolutions.bloodloop && p.hp > 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + Math.max(1, p.maxHp * 0.01));
+    }
+    if (p && p.recycle > 0 && Math.random() < p.recycle) {
+      p.fireCd = 0;
+    }
+    if (p && p.echo > 0) {
+      p.echoKills = (p.echoKills || 0) + 1;
+      if (p.echoKills >= 5) {
+        p.echoKills = 0;
+        triggerEcho(p, e.x, e.y);
+      }
     }
 
     if (p && p.explode > 0 && source !== 'explosion') {
@@ -2833,6 +3187,7 @@
         const rad = e.r + b.r;
         if (dx * dx + dy * dy < rad * rad) {
           damageEnemy(e, b.dmg, b.crit);
+          triggerChain(b, e);
           b.hit.add(e.id);
           if (b.pierce > 0) {
             b.pierce -= 1;
@@ -2851,6 +3206,7 @@
         const rad = boss.r + b.r;
         if (dx * dx + dy * dy < rad * rad) {
           damageBoss(b.dmg, b.crit);
+          triggerChain(b, null);
           b.hit.add('boss');
           if (b.pierce > 0) {
             b.pierce -= 1;
@@ -3712,7 +4068,7 @@
     const fanBullets = game.evolutions && game.evolutions.fan ? 2 : 0;
     const volley = (p.multishot || 1) + spreadBullets * 0.65 + fanBullets * 0.8;
     const critFactor = 1 + (p.crit || 0) * ((p.critMul || 2) - 1);
-    const interval = Math.max(0.05, p.fireInterval * (p.rapidT > 0 ? 0.5 : 1));
+    const interval = Math.max(0.05, p.fireInterval * (p.rapidT > 0 ? 0.5 : 1) * (p.rangerT > 0 ? 0.8 : 1));
     const dps = Math.max(0, p.damage * volley * critFactor / interval);
     const affixText = (game.affixes || []).map((affix) => affix.name).join(' + ') || '无';
     const activeEvolutions = EVOLUTIONS.filter((evolution) => game.evolutions && game.evolutions[evolution.id]);
@@ -3725,6 +4081,7 @@
     const rows = [
       ['模式', modeName(game.mode)],
       ['角色', p.characterName || currentCharacter().name],
+      ['特性', currentCharacter().passive || '无'],
       ['武器', p.weaponName || currentWeapon().name],
       ['时间', fmtTime(game.t)],
       ['击杀', fmtNum(game.kills)],
@@ -3738,14 +4095,34 @@
       ['护甲', `${Math.round((p.armor || 0) * 100)}%`],
       ['闪避', p.dashCd > 0.001 ? `${p.dashCd.toFixed(1)}s` : '就绪']
     ];
+    let buffText = '';
     if (game.mode === 'endless') {
       rows.splice(1, 0, ['威胁', `Lv ${threatLevelAt(game.t)}`]);
+      const buff = ENDLESS_BUFFS.find((item) => item.id === game.endlessBuff);
+      buffText = buff ? `${buff.name} ${buff.desc} · ${Math.ceil(game.endlessBuffT)}s` : '无';
     }
     el.pauseStats.innerHTML = rows.map(([label, value]) => (
       `<div class="pause-stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
     )).join('')
+      + (buffText ? `<div class="pause-stat wide"><span>祝福</span><strong>${escapeHtml(buffText)}</strong></div>` : '')
       + `<div class="pause-stat wide"><span>词缀</span><strong>${escapeHtml(affixText)}</strong></div>`
       + `<div class="pause-stat wide"><span>组合</span><strong>${escapeHtml(evolutionText)}</strong></div>`;
+
+    if (el.pauseSkills) {
+      const owned = UPGRADES.filter((def) => (game.upgrades[def.id] || 0) > 0);
+      if (el.pauseSkillCount) el.pauseSkillCount.textContent = `${owned.length} 项`;
+      el.pauseSkills.innerHTML = owned.length
+        ? owned.map((def) => {
+          const level = game.upgrades[def.id] || 0;
+          const maxLabel = Number.isFinite(def.max) ? def.max : '∞';
+          const effect = currentUpgradeEffect(def.id);
+          return `<div class="pause-skill">
+            <div class="pause-skill-head"><span class="pause-skill-name">${escapeHtml(def.icon)} ${escapeHtml(def.name)}</span><span class="pause-skill-level">Lv ${level}/${maxLabel}</span></div>
+            <div class="pause-skill-effect">${escapeHtml(effect)}</div>
+          </div>`;
+        }).join('')
+        : '<div class="pause-skills-empty">本局还没有选择强化</div>';
+    }
   }
 
   function codexTabs() {
@@ -3760,7 +4137,8 @@
 
     let html = '';
     if (codexTab === 'upgrades') {
-      html += '<div class="codex-card"><p class="codex-meta">共 24 种强化，另有无尽兜底选项。每次升级从两项中选择一项。</p></div>';
+      const buffNames = ENDLESS_BUFFS.map((buff) => buff.name).join(' / ');
+      html += `<div class="codex-card"><p class="codex-meta">共 ${UPGRADES.length} 种强化，另有 4 种即时补给。每次升级从 4 项中选择一项；角色会带初始强化，无尽模式还会每 90 秒轮换星域祝福（${buffNames}）。</p></div>`;
       for (const def of [...UPGRADES, ...FALLBACKS]) {
         const maxLabel = def.fallback ? '兜底' : Number.isFinite(def.max) ? `${def.max} 级` : '无限';
         const scope = def.fallback ? '即时' : def.endlessOnly ? '无尽专属' : '通用';
@@ -4680,6 +5058,9 @@
       e.preventDefault();
       dash();
     });
+    el.dashBtn.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    el.dashBtn.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
+    el.dashBtn.addEventListener('dblclick', (e) => e.preventDefault());
 
     const moveKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
     window.addEventListener('keydown', (e) => {
@@ -4702,6 +5083,12 @@
         } else if (e.code === 'Digit2' || e.code === 'Numpad2') {
           e.preventDefault();
           chooseUpgrade(1);
+        } else if (e.code === 'Digit3' || e.code === 'Numpad3') {
+          e.preventDefault();
+          chooseUpgrade(2);
+        } else if (e.code === 'Digit4' || e.code === 'Numpad4') {
+          e.preventDefault();
+          chooseUpgrade(3);
         }
       } else if (e.code === 'Escape') {
         if (!el.codex.classList.contains('hidden')) closeCodex();
@@ -4773,6 +5160,11 @@
       openUpgrade,
       chooseUpgrade,
       applyUpgrade,
+      previewUpgrade,
+      applyEndlessBuff,
+      clearEndlessBuff,
+      upgrades: UPGRADES,
+      endlessBuffs: ENDLESS_BUFFS,
       spawnBoss,
       killBoss,
       spawnEnemy,
